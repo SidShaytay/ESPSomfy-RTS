@@ -133,7 +133,7 @@ class LiftCalibrationDialog {
         this.hint.textContent = state.calibrationHint || '';
         const shade = this.proto.model && this.proto.model.shades && this.proto.model.shades.get(this.id);
         this.confidence.textContent = shade && shade.calibrationReferenceRequired
-            ? 'Position uncertain. Open fully and confirm in this guide before percentage moves.'
+            ? 'Position uncertain. A full open or close restores the estimate using your saved calibration.'
             : shade && shade.endpointConfirmed
             ? 'Current endpoint was confirmed by the operator.'
             : 'Position is estimated. The motor does not return position feedback.';

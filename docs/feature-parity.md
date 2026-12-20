@@ -7,6 +7,7 @@ Paths use the standard LCD layout (public v4.1.0 and later). In the web UI, the 
 | Feature | Web UI | LCD | Notes |
 |---|---|---|---|
 | Control devices and groups | Home | Home → Devices / Groups / Rooms, or Quick access | |
+| Recover an uncertain shutter position | Home → device/group → full Open or Close | Device/group → Open or Close | A complete transmitted command and full saved travel interval restore the estimate; no calibration wizard is required. |
 | Rooms, devices and groups (add, edit, delete, order) | Somfy → Rooms / Shades / Groups | System → Configure → Rooms, devices & groups | |
 | Pairing guide (pair or unpair a motor) | Somfy → Shades → edit shade → Pair Shade / Unpair Shade | Device → Advanced → Pair/unpair guide | |
 | Group members, linked remotes, repeaters | Somfy → Shades / Groups / Repeater | Device or group → Advanced; Configure → Rooms, devices & groups → More → Repeaters | |

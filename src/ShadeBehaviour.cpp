@@ -16,6 +16,7 @@ ShadeBehaviour::ShadeBehaviour(const ShadeSettings &settings, const RemoteSettin
     MotorLink &link, ShadeEvents &events, const uint8_t &shadeId, const char *name)
   : settings(settings), remote(remote), lastFrame(lastFrame), link(link), events(events), shadeId(shadeId), name(name) {}
 void ShadeBehaviour::clear() {
+  referenceRun = {};
   invalidateFavouriteObservation();
   this->tx = ShadeTxState{};
   this->groupStartTicket = 0;
@@ -43,6 +44,7 @@ void ShadeBehaviour::clear() {
   this->s.myTiltPos = -1.0f;
 }
 void ShadeBehaviour::setPosition(float pos, float tilt) {
+  referenceRun = {};
   invalidateEndpointConfirmation();
   this->liftDirection = this->lastLiftDirection = 0;
   // Through the setters, so MQTT hears about it too.
@@ -56,6 +58,7 @@ void ShadeBehaviour::setPosition(float pos, float tilt) {
   }
 }
 void ShadeBehaviour::restore(float pos, float tiltPos, float myPos, float myTiltPos, bool referenceRequired) {
+  referenceRun = {};
   this->s.referenceRequired = referenceRequired;
   this->s.endpointConfirmed = false;
   invalidateFavouriteObservation();
@@ -91,6 +94,7 @@ bool ShadeBehaviour::isAtTarget() const {
   return fabs(this->s.currentPos - this->s.target) < epsilon && fabs(this->s.currentTiltPos - this->s.tiltTarget) < epsilon; 
 }
 void ShadeBehaviour::tick(uint32_t now) {
+  updateReferenceRun(now);
   const uint32_t curTime = now;
   if(this->hasPendingGroupStart()) {
     if(now - this->groupStartSince >= TX_PENDING_TIMEOUT) {
@@ -542,6 +546,7 @@ void ShadeBehaviour::onFrame(somfy_frame_t &frame, bool internal, uint32_t now) 
   // any linked remotes that may happen to be on the same ESPSomfy RTS
   // device can trigger the appropriate actions.
   if(this->shadeId == 255) return; 
+  if(commandSupersedesPositioning(frame.cmd)) referenceRun = {};
   invalidateFavouriteObservation();
   const uint32_t curTime = now;
   if(calibratedLift()) {
@@ -791,6 +796,7 @@ void ShadeBehaviour::onFrame(somfy_frame_t &frame, bool internal, uint32_t now) 
   this->setMovement(dir, now);
 }
 void ShadeBehaviour::onGroupCommand(somfy_commands cmd, uint8_t repeat, uint32_t now, uint8_t stepSize) {
+  if(commandSupersedesPositioning(cmd)) referenceRun = {};
   if(startsMovement(cmd)) invalidateEndpointConfirmation();
   if(cmd == somfy_commands::My || cmd == somfy_commands::Stop) noteLiftStop(now);
   // The reason why we are processing all frames here is so
@@ -947,6 +953,7 @@ void ShadeBehaviour::onTxQueued(uint32_t ticket, uint32_t now) {
   this->tx.hold.mark(ticket, this->s.direction != 0 || this->s.tiltDirection != 0, now);
 }
 void ShadeBehaviour::onTxEvent(const somfy_tx_event_t &evt) {
+  referenceTxEvent(evt);
   if(this->groupStartTicket && evt.ticket == this->groupStartTicket) {
     if(evt.type == tx_event_t::finished) {
       this->groupStartTicket = 0;
@@ -1399,7 +1406,7 @@ bool ShadeBehaviour::moveToTarget(float pos, float tilt, uint32_t now) {
   if(calibratedLift() && s.referenceRequired && pos > 0 && pos < 100) return false;
   if(calibratedLift()) {
     if(!(pos >= 0 && pos <= 100)) return false;
-    if(hasPendingGroupStart() || tx.stopTicket || !isIdle()) return moveToGroupTarget(pos, now);
+    if(referenceRun.ticket || hasPendingGroupStart() || tx.stopTicket || !isIdle()) return moveToGroupTarget(pos, now);
     return startLiftTarget(pos, remote.repeats, now);
   }
   ESP_LOGI(TAG, "[Shade %u] moveToTarget(pos=%.2f, tilt=%.2f) settingPos=%d direction=%d currentTarget=%.2f currentPos=%.2f",

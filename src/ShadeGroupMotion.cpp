@@ -4,6 +4,7 @@ static const char *TAG = "Somfy";
 #include "GroupMotion.h"
 
 void ShadeBehaviour::cancelPositioning() {
+  referenceRun = {};
   // Cancelling a queued stop leaves a moving motor running to its limit.
   // Forget its ticket so a late dropped outcome cannot revive an old plan.
   if(this->tx.stopTicket && !this->groupStopOnAir) {
@@ -34,6 +35,7 @@ void ShadeBehaviour::resetGroupFlags() {
   this->groupPositioning = this->groupDeferred = this->groupStopOnAir = this->groupRetargetPending = this->groupStopAfterStart = false;
 }
 void ShadeBehaviour::beginGroupStart(uint32_t ticket, int8_t dir, uint32_t now) {
+  beginReferenceRun(ticket,now);
   this->groupStartTicket = ticket;
   this->groupStartDir = dir;
   this->groupStartSince = now;
@@ -80,6 +82,7 @@ void ShadeBehaviour::refreshTravel(uint32_t now) {
   }
 }
 bool ShadeBehaviour::stopGroupTarget(uint32_t now) {
+  referenceRun = {};
   if(this->hasPendingGroupStart()) {
     // Stopping before the start has fully gone on air could send My to a
     // motor that never started. Stop once its outcome is known instead.
@@ -105,6 +108,10 @@ bool ShadeBehaviour::stopGroupTarget(uint32_t now) {
 bool ShadeBehaviour::moveToGroupTarget(float target, uint32_t now) {
   if(calibratedLift() && s.referenceRequired && target > 0 && target < 100) return false;
   if(!(target >= 0 && target <= 100)) return false;
+  // The old estimate can already be at this endpoint. Keep the accepted
+  // press and its full recovery clock instead of transmitting another one.
+  if(referenceRun.ticket && target == limitTarget(referenceRun.direction) &&
+      !groupRetargetPending && !groupStopAfterStart && !groupDeferred) return true;
   if(this->hasPendingGroupStart()) {
     // Sliders can send their final target before the start finishes. Keep
     // that press and apply only the latest target after its outcome is

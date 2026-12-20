@@ -71,13 +71,13 @@ class ShadeBehaviour {
     bool isIdle() const;
     void confirmEndpoint(bool closed);
     float outwardPosition(uint32_t now) const;
-    bool isSettling(uint32_t now) const { return liftSettling(now); }
+    bool isSettling(uint32_t now) const { return referenceRun.ticket || liftSettling(now); }
     uint64_t favouriteObservationRevision() const { return observationRevision; }
     // Read-only admission for configuration/persistence/shutdown operations.
     // An idle position estimate can still have held input or unresolved TX.
     bool idleForAdministration() const {
       return isIdle() && !settingMyPos && !settingPos && !settingTiltPos && !awaitMy &&
-        !tx.hold.held() && !tx.stopTicket && !tx.myTicket && !hasGroupTargetWork() && !groupStartTicket &&
+        !referenceRun.ticket && !tx.hold.held() && !tx.stopTicket && !tx.myTicket && !hasGroupTargetWork() && !groupStartTicket &&
         (!lastFrame.await || lastFrame.processed);
     }
     bool isAtTarget() const;
@@ -94,7 +94,7 @@ class ShadeBehaviour {
     bool moveToGroupTarget(float target, uint32_t now);
     bool stopGroupTarget(uint32_t now);
     send_result_t stopCalibrationRun(int8_t direction, uint32_t now);
-    bool hasGroupTargetWork() const { return this->groupPositioning && (this->groupRetargetPending || this->groupStartTicket || this->groupDeferred || this->tx.hold.held() || this->tx.stopTicket || !this->isIdle()); }
+    bool hasGroupTargetWork() const { return referenceRun.ticket || (this->groupPositioning && (this->groupRetargetPending || this->groupStartTicket || this->groupDeferred || this->tx.hold.held() || this->tx.stopTicket || !this->isIdle())); }
     bool ownsGroupPositioning() const { return this->groupPositioning; }
     bool hasPendingGroupStart() const { return this->groupStartTicket != 0; }
     // The press that would start this motor has not gone on air: the motor is
@@ -163,6 +163,16 @@ class ShadeBehaviour {
     LiftRun liftRun;
     uint32_t liftAt = 0;
     int8_t liftDirection = 0, lastLiftDirection = 0;
+    // Recovery uses a whole saved travel interval, even when the old estimate
+    // is already at the requested end. It never sends a command on its own.
+    struct ReferenceRun {
+      uint32_t ticket = 0, queuedAt = 0, startedAt = 0, duration = 0;
+      int8_t direction = 0;
+      bool started = false, complete = false;
+    } referenceRun;
+    void beginReferenceRun(uint32_t ticket, uint32_t now);
+    void referenceTxEvent(const somfy_tx_event_t &event);
+    void updateReferenceRun(uint32_t now);
     bool calibratedLift() const;
     void requireReference();
     void invalidateEndpointConfirmation();
