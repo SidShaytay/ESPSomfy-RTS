@@ -28,9 +28,13 @@ These examples use synthetic measurements and the production renderer; they are 
 
 ## Recover an uncertain position
 
+Your saved calibration is retained across normal use, interruptions and reboot. Recovering an uncertain position does not require measuring or saving the calibration again.
+
 Stopping during take-up or final settling, or an incomplete RF press, can leave mechanical progress unknown. The controller preserves that uncertainty across reboot. Percentage moves are then refused; full open and close commands remain available.
 
-Open the guide, open fully, and confirm the physical endpoint. You can then discard the draft to keep the saved calibration. Entering a numeric position or waiting for an estimated endpoint does not count as observing the shutter.
+Use an ordinary **Open fully** or **Close fully** command. After its full RF press completes and one full saved travel interval has elapsed from actual transmission, the controller restores the estimated endpoint and percentage control automatically. Queue time does not count. A repeat request for the same endpoint retains the running recovery; a stop, override, incomplete press or reboot interrupts it. Each group member uses its own saved travel time. No extra movement command is sent automatically.
+
+This is a timed position estimate, not motor feedback or an operator-confirmed endpoint. To explicitly confirm what you can see, open the guide, open fully, and confirm the physical endpoint. You can then discard the draft to keep the saved calibration. Entering a numeric position does not count as observing the shutter.
 
 An endpoint confirmation is an operator observation, not motor feedback. Manual movement, missed RF and changing mechanics can still cause drift. Reconfirm endpoints when needed; recalibrate if intermediate positions remain wrong.
 

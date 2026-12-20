@@ -125,17 +125,106 @@ static void numeric_position_correction_cannot_impersonate_human_endpoint_confir
   TEST_ASSERT_EQUAL_UINT(before + 1,r.link.sent.size());
   TEST_ASSERT_EQUAL_UINT8(uint8_t(somfy_commands::Down),uint8_t(r.link.sent.back().command));
 }
-static void endpoint_travel_remains_available_but_cannot_clear_an_uncertain_phase_alone() {
-  for(float target : {0.0f,100.0f}) {
-    Rig r; r.stopAt(700);
-    const auto before = r.link.sent.size();
-    TEST_ASSERT_TRUE(r.b.moveToTarget(target,-1,r.now));
-    TEST_ASSERT_EQUAL_UINT(before + 1,r.link.sent.size());
-    r.press(r.link.sent.back().ticket); r.run(25000);
-    r.refuseInterior();
-    confirm(r.b,target == 100);
-    TEST_ASSERT_TRUE(r.b.moveToTarget(50,-1,r.now));
+static void full_endpoint_run_recovers_without_recalibration() {
+  for(unsigned path = 0; path < 5; ++path) {
+    for(float origin : {0.0f,50.0f,100.0f}) for(float target : {0.0f,100.0f}) {
+      Rig r; restoreReference(r.b,origin,true);
+      const auto profile = r.settings.calibration;
+      const auto duration = target == 0 ? r.settings.upTime : r.settings.downTime;
+      uint32_t ticket = 81;
+      if(path == 0) TEST_ASSERT_TRUE(r.b.moveToTarget(target,-1,r.now));
+      else if(path == 1) TEST_ASSERT_TRUE(r.b.moveToGroupTarget(target,r.now));
+      else if(path == 2) r.b.adoptGroupTarget(target,ticket,r.now);
+      else if(path == 3) TEST_ASSERT_TRUE(r.b.sendCommand(target == 0 ? somfy_commands::Up : somfy_commands::Down,1,0,r.now));
+      else {
+        r.b.onGroupCommand(target == 0 ? somfy_commands::Up : somfy_commands::Down,1,r.now);
+        r.b.onTxQueued(ticket,r.now);
+        r.b.observeGroupStart(ticket,r.now);
+      }
+      if(path != 2 && path != 4) ticket = r.link.sent.back().ticket;
+      r.run(3000); // Time in the radio queue is not travel time.
+      TEST_ASSERT_TRUE(r.b.state().referenceRequired);
+      const auto at = r.now; r.press(ticket);
+      r.until(at + duration - 10);
+      TEST_ASSERT_TRUE(r.b.state().referenceRequired);
+      r.refuseInterior();
+      r.until(at + duration);
+      TEST_ASSERT_FALSE(r.b.state().referenceRequired);
+      TEST_ASSERT_FALSE(r.b.state().endpointConfirmed); // Still a timed estimate.
+      TEST_ASSERT_TRUE(r.b.isIdle());
+      TEST_ASSERT_FLOAT_WITHIN(0.01f,target,outward(r.b,r.now));
+      TEST_ASSERT_TRUE(sameLiftCalibration(profile,r.settings.calibration));
+      TEST_ASSERT_EQUAL_UINT32(20000,r.settings.upTime);
+      TEST_ASSERT_EQUAL_UINT32(10000,r.settings.downTime);
+      TEST_ASSERT_EQUAL_UINT(path == 2 || path == 4 ? 0 : 1,r.link.sent.size());
+      TEST_ASSERT_TRUE(r.b.moveToTarget(50,-1,r.now));
+    }
   }
+}
+static void same_endpoint_repeat_preserves_recovery_clock_and_single_press() {
+  Rig r; restoreReference(r.b,100,true);
+  const auto at = r.start(100);
+  r.until(at + 4000);
+  TEST_ASSERT_TRUE(r.b.moveToTarget(100,-1,r.now));
+  TEST_ASSERT_TRUE(r.b.moveToGroupTarget(100,r.now));
+  TEST_ASSERT_EQUAL_UINT(1,r.link.sent.size());
+  r.until(at + 10000);
+  TEST_ASSERT_FALSE(r.b.state().referenceRequired);
+}
+static void incomplete_press_and_stale_outcomes_cannot_recover_by_waiting() {
+  for(unsigned fault = 0; fault < 5; ++fault) {
+    Rig r; restoreReference(r.b,100,true);
+    TEST_ASSERT_TRUE(r.b.moveToTarget(100,-1,r.now));
+    const auto ticket = r.link.sent.back().ticket;
+    if(fault == 0) r.event(tx_event_t::dropped,ticket);
+    if(fault == 1) { r.event(tx_event_t::started,ticket); r.run(100); r.event(tx_event_t::aborted,ticket); }
+    if(fault == 2) r.event(tx_event_t::started,ticket); // No complete press.
+    if(fault == 3) r.event(tx_event_t::finished,ticket); // Missing actual start.
+    if(fault == 4) r.press(ticket + 1); // Another job's successful press.
+    r.run(60000);
+    TEST_ASSERT_TRUE(r.b.state().referenceRequired);
+    TEST_ASSERT_EQUAL_UINT(1,r.link.sent.size());
+    r.refuseInterior();
+  }
+}
+static void recovery_is_cancelled_by_stop_override_numeric_correction_or_restart() {
+  for(unsigned interruption = 0; interruption < 5; ++interruption) {
+    Rig r; restoreReference(r.b,100,true);
+    r.start(100); r.run(4000);
+    if(interruption == 0) TEST_ASSERT_TRUE(r.b.stopGroupTarget(r.now));
+    if(interruption == 1) r.b.onGroupCommand(somfy_commands::My,1,r.now);
+    if(interruption == 2) {
+      somfy_frame_t f{}; f.cmd = somfy_commands::Stop; f.valid = true; f.bitLength = 56;
+      r.b.onFrame(f,false,r.now);
+    }
+    if(interruption == 3) r.b.setPosition(100,-1);
+    if(interruption == 4) restoreReference(r.b,100,true);
+    const auto sent = r.link.sent.size();
+    r.run(60000);
+    TEST_ASSERT_TRUE(r.b.state().referenceRequired);
+    TEST_ASSERT_EQUAL_UINT(sent,r.link.sent.size());
+  }
+}
+static void shared_group_press_recovers_each_member_on_its_own_saved_clock() {
+  Rig fast, slow;
+  slow.settings.downTime = 20000;
+  restoreReference(fast.b,100,true); restoreReference(slow.b,100,true);
+  fast.b.adoptGroupTarget(100,81,fast.now); slow.b.adoptGroupTarget(100,81,slow.now);
+  fast.press(81); slow.press(81);
+  fast.until(11000); slow.until(11000);
+  TEST_ASSERT_FALSE(fast.b.state().referenceRequired);
+  TEST_ASSERT_TRUE(slow.b.state().referenceRequired);
+  slow.until(21000);
+  TEST_ASSERT_FALSE(slow.b.state().referenceRequired);
+  TEST_ASSERT_TRUE(fast.link.sent.empty()); TEST_ASSERT_TRUE(slow.link.sent.empty());
+}
+static void recovered_reference_survives_restore_and_millisecond_wrap() {
+  Rig r; r.now = UINT32_MAX - 5000; restoreReference(r.b,100,true);
+  r.start(100); r.run(10000 - 274);
+  TEST_ASSERT_FALSE(r.b.state().referenceRequired);
+  Rig restored; restoreReference(restored.b,r.b.state().currentPos,r.b.state().referenceRequired);
+  TEST_ASSERT_FALSE(restored.b.state().referenceRequired);
+  TEST_ASSERT_TRUE(restored.b.moveToTarget(50,-1,restored.now));
 }
 static void restored_reference_barrier_survives_numeric_correction_until_explicit_anchor() {
   Rig r; restoreReference(r.b,100,true);
@@ -221,7 +310,12 @@ int main() {
   RUN_TEST(stopping_during_takeup_requires_reference_before_any_interior_rf);
   RUN_TEST(stopping_during_endpoint_settling_requires_reference_before_interior_rf);
   RUN_TEST(numeric_position_correction_cannot_impersonate_human_endpoint_confirmation);
-  RUN_TEST(endpoint_travel_remains_available_but_cannot_clear_an_uncertain_phase_alone);
+  RUN_TEST(full_endpoint_run_recovers_without_recalibration);
+  RUN_TEST(same_endpoint_repeat_preserves_recovery_clock_and_single_press);
+  RUN_TEST(incomplete_press_and_stale_outcomes_cannot_recover_by_waiting);
+  RUN_TEST(recovery_is_cancelled_by_stop_override_numeric_correction_or_restart);
+  RUN_TEST(shared_group_press_recovers_each_member_on_its_own_saved_clock);
+  RUN_TEST(recovered_reference_survives_restore_and_millisecond_wrap);
   RUN_TEST(restored_reference_barrier_survives_numeric_correction_until_explicit_anchor);
   RUN_TEST(outward_endpoints_wait_for_completion_while_internal_visible_position_and_target_remain_exact);
   RUN_TEST(dropped_or_partial_start_and_partial_stop_require_reference_without_another_my);

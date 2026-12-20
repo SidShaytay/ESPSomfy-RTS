@@ -1,5 +1,50 @@
 #include "ShadeBehaviour.h"
 
+void ShadeBehaviour::beginReferenceRun(uint32_t ticket, uint32_t now) {
+  referenceRun = {};
+  if(!ticket || !calibratedLift() || !s.referenceRequired || (s.target != 0 && s.target != 100)) return;
+  const int8_t direction = s.target == 0 ? -1 : 1;
+  const uint32_t total = direction > 0 ? settings.downTime : settings.upTime;
+  const LiftRun full(settings.calibration,total,direction > 0 ? 0 : 100,direction,LiftStart::endpoint);
+  if(!full.valid()) return;
+  referenceRun.ticket = ticket;
+  referenceRun.queuedAt = now;
+  referenceRun.duration = full.fullCompletionMs();
+  referenceRun.direction = direction;
+}
+void ShadeBehaviour::referenceTxEvent(const somfy_tx_event_t &event) {
+  if(!referenceRun.ticket || event.ticket != referenceRun.ticket) return;
+  if(event.type == tx_event_t::started && !referenceRun.started) {
+    referenceRun.started = true;
+    referenceRun.startedAt = event.at;
+  } else if(event.type == tx_event_t::finished && referenceRun.started) {
+    referenceRun.complete = true;
+  } else if(event.type != tx_event_t::started) referenceRun = {};
+}
+void ShadeBehaviour::updateReferenceRun(uint32_t now) {
+  if(!referenceRun.ticket) return;
+  // A numeric correction, new command, stop or failed press must never
+  // become a successful endpoint just because the old deadline passes.
+  if(!s.referenceRequired || s.target != limitTarget(referenceRun.direction) || tx.stopTicket ||
+      groupRetargetPending || groupStopAfterStart || groupDeferred ||
+      (!referenceRun.complete && now - (referenceRun.started ? referenceRun.startedAt : referenceRun.queuedAt) >= 30000)) {
+    referenceRun = {};
+    return;
+  }
+  if(!referenceRun.complete || now - referenceRun.startedAt < referenceRun.duration) return;
+  const float endpoint = limitTarget(referenceRun.direction);
+  referenceRun = {};
+  s.referenceRequired = false;
+  s.endpointConfirmed = false; // Estimated from complete travel, not observed motor feedback.
+  p_currentPos(endpoint);
+  p_direction(0);
+  liftDirection = lastLiftDirection = 0;
+  settingPos = false;
+  resetGroupFlags();
+  events.onChanged(SHADE_CHANGED_STATE | SHADE_CHANGED_POSITION);
+  events.onSaveWanted();
+}
+
 bool ShadeBehaviour::calibratedLift() const {
   return settings.calibration.kind != LiftKind::legacy && settings.tiltType == tilt_types::none;
 }
