@@ -4,6 +4,38 @@ Use this procedure to back up an existing controller and update its firmware whi
 
 The normal path is a firmware-only A/B update on the **same verified partition layout**. On the canonical shared LILYGO build, the matching web UI is embedded in that firmware and rolls back with it; private LittleFS data remains untouched. Generic firmware retains its existing separate web filesystem. First installation, a layout change, a board without a second app slot, or recovery from an unreachable application needs a separate board-specific USB plan.
 
+## The usual way: one command
+
+For a T-Embed CC1101 or CC1101 Plus that already runs a v4.5 or newer LILYGO build, connect it over USB and run:
+
+```bash
+bash tools/build-lilygo.sh "$PWD" /tmp/build
+bash tools/flash-lilygo.sh install /tmp/build/artifacts --host <controller>
+```
+
+It checks the build, backs up the controller, uploads the firmware once, watches the restart, and compares the settings and rolling codes afterwards. The controller restarts twice. Backups go to a new private folder under `~/.local/state/espsomfy-lilygo/`.
+
+| | Backs up | Backup read |
+| --- | --- | --- |
+| default | all 16 MB of flash, and the settings | about 3 minutes |
+| `--quick` | the settings, the rolling codes and the record of which firmware starts | a few seconds |
+
+After either backup, installing takes about 2 to 3 minutes. The previous firmware stays in the other slot, but with `--quick` there is no copy of it on the computer. `--quick` is the firmware-only exception described below, so use it only when Sid asks for it.
+
+`flash-lilygo.sh backup --host <controller>` only backs up, and `flash-lilygo.sh check <artifacts>` only checks a build.
+
+The exit status says what to do next:
+
+- **0:** done.
+- **1:** stopped, and the running firmware is unchanged. Fix what it reports, then run it again.
+- **2:** needs a look. Don't upload again until you know what the controller is running; the backup folder has the logs.
+
+It stops if the controller asks for a login, has a different partition layout or bootloader, or isn't the board on USB. Stop any other program that uses the USB port first.
+
+The rest of this page explains each step, and is the way to do it by hand when the tool can't be used.
+
+## Before you start by hand
+
 Run the blocks in order in the same Bash session from the repository root. Stop on any failure; do not treat a partial capture as a recovery set. Tool setup requires `uv` and network access; it installs only into your user-owned cache.
 
 ## 1. Identify the board and preserve its features
