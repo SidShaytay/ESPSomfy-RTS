@@ -1351,7 +1351,7 @@ async function getAppVersion() {
         // Trigger any UI updates here
     } catch (error) {
         console.error("Error loading App version:", error);
-        appVersion = 'v4.3.1'; // Default placeholder
+        appVersion = 'v4.5.0'; // Default placeholder
     }
     return appVersion;
 }
