@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "ConfigSettings.h"
 #include "ESPNetwork.h"
+#include "WifiRejoin.h"
 #include "Somfy.h"
 #include "outputs/ProtoSocket.h"
 #include "Utils.h"
@@ -32,6 +33,7 @@ extern ESPNetwork net;
 extern SomfyShadeController somfy;
 extern LoopStats loopStats;
 
+static_assert(WifiRejoin::SCAN_RUNNING == WIFI_SCAN_RUNNING && WifiRejoin::SCAN_FAILED == WIFI_SCAN_FAILED, "scan results");
 static bool _apScanning = false;
 static WifiClientScan clientScanner(wifiScanFeed());
 int connectRetries = 0;
@@ -196,19 +198,27 @@ void ESPNetwork::loop() {
     }
     else {
       int16_t n = WiFi.scanComplete();
-      if( n >= 0) { // If the scan is complete but the WiFi isn't ready this can return 0.
+      if(WifiRejoin::scanEnded(n)) { // If the scan is complete but the WiFi isn't ready this can return 0.
+        if(n < 0) ESP_LOGW(TAG, "WiFi scan for our AP failed; scanning again");
         uint8_t bssid[6];
         int32_t channel = 0;
         if(this->getStrongestAP(settings.WIFI.ssid, bssid, &channel)) {
-          if(!WiFi.BSSID() || memcmp(bssid, WiFi.BSSID(), sizeof(bssid)) != 0) {
-            if(!this->connected()) {
+          const uint8_t *current = WiFi.BSSID();
+          const bool sameAp = current && memcmp(bssid, current, sizeof(bssid)) == 0;
+          switch(WifiRejoin::onApFound(this->connected(), sameAp)) {
+            case WifiRejoin::Action::join:
+              // Associated but never got an address: leave first, so its
+              // disconnect event can't cancel the new join.
+              if(current) WiFi.disconnect(false, false, 1000);
               ESP_LOGI(TAG, "Connecting to AP %02X:%02X:%02X:%02X:%02X:%02X CH: %d", bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5], channel);
               this->connectWiFi(bssid, channel);
-            }
-            else {
+              break;
+            case WifiRejoin::Action::roam:
               ESP_LOGI(TAG, "Found stronger AP %02X:%02X:%02X:%02X:%02X:%02X CH: %d", bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5], channel);
               this->changeAP(bssid, channel);
-            }
+              break;
+            case WifiRejoin::Action::none:
+              break;
           }
         }
         _apScanning = false;
