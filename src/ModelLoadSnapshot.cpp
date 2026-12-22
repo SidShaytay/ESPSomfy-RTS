@@ -20,15 +20,26 @@ void *allocate(size_t n){
 void release(void *p,size_t){free(p);}
 const ModelLoadIo operations{fopen,stat,fread,ferror,fclose,allocate,release};
 }
-void noteModelFilesystemMounted(bool value){mounted=value;}
-bool modelFilesystemMounted(){
+#if defined(ESP_PLATFORM)
+// Arduino mounts the named SPIFFS-subtype partition. A null SDK label
+// discovers native LITTLEFS subtype0x83, which need not exist in this table.
+static constexpr const char *partitionLabel="spiffs";
+#endif
+// Called once, at startup.  Finding the used space reads through the whole file
+// system, which proves it readable but also stops the other core each time it
+// touches flash, so it must stay out of loop() (#51).
+void noteModelFilesystemMounted(bool value){
 #if defined(ESP_PLATFORM)
   size_t total=0,used=0;
-  // Arduino mounts the named SPIFFS-subtype partition. A null SDK label
-  // discovers native LITTLEFS subtype0x83, which need not exist in this table.
-  constexpr const char *partitionLabel="spiffs";
-  return mounted && esp_littlefs_mounted(partitionLabel) &&
+  mounted=value && esp_littlefs_mounted(partitionLabel) &&
     esp_littlefs_info(partitionLabel,&total,&used)==ESP_OK && total>0 && used<=total;
+#else
+  mounted=value;
+#endif
+}
+bool modelFilesystemMounted(){
+#if defined(ESP_PLATFORM)
+  return mounted && esp_littlefs_mounted(partitionLabel);
 #else
   return mounted;
 #endif
