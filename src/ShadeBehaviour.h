@@ -179,6 +179,11 @@ class ShadeBehaviour {
     void noteLiftStop(uint32_t now);
     bool startLiftTarget(float target, uint8_t repeat, uint32_t now, uint32_t *ticket = nullptr);
     float liftPosition(float origin, int8_t direction, uint32_t now, uint32_t since, int32_t total);
+    // Already stopped for this target, though not exactly on it.
+    bool restsAtRequest(float target) const;
+    // Whether a long My on the remote would clear the favorite.
+    bool restsAtFavourite() const;
+    bool startTiltTarget(float target, uint32_t now);
     bool liftReached(float target, uint32_t now) const;
     bool liftSettling(uint32_t now) const;
     uint32_t moveStart = 0;
@@ -187,6 +192,12 @@ class ShadeBehaviour {
     float startPos = 0.0f;
     float startTiltPos = 0.0f;
     bool settingMyPos = false;
+    bool clearingMyPos = false; // settingMyPos is to clear the favorite, not to save one.
+    // The lift target a Stop was sent for, then the one the shade came to rest
+    // for and where that was. -1 when there is none.
+    float stopRequest = -1.0f;
+    float restRequest = -1.0f;
+    float restPos = -1.0f;
     bool settingPos = false;
     bool settingTiltPos = false;
     uint32_t awaitMy = 0;

@@ -70,10 +70,18 @@ bool ShadeBehaviour::liftSettling(uint32_t now) const {
     now - liftAt < liftRun.fullCompletionMs();
 }
 
+bool ShadeBehaviour::restsAtRequest(float target) const {
+  // The motor runs on until the Stop is on air, so the shade rests just past
+  // what was asked. Asking for the same again must not move it back and forth;
+  // any other target still does, however close it is.
+  return calibratedLift() && !s.referenceRequired && target > 0 && target < 100 &&
+    target == restRequest && s.currentPos == restPos && isIdle();
+}
 bool ShadeBehaviour::startLiftTarget(float target, uint8_t repeat, uint32_t now, uint32_t *ticket) {
   if(ticket) *ticket = 0;
   if(!(target >= 0 && target <= 100)) return false;
   if(target == s.currentPos && target > 0 && target < 100) return true;
+  if(restsAtRequest(target)) return true;
   const int8_t direction = target == 0 ? -1 : target == 100 ? 1 : target > s.currentPos ? 1 : -1;
   const auto receipt = transmit(direction > 0 ? somfy_commands::Down : somfy_commands::Up,
       repeat, 0, 0, false, now);

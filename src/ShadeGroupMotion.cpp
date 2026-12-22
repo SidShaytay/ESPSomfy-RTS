@@ -82,6 +82,7 @@ void ShadeBehaviour::refreshTravel(uint32_t now) {
   }
 }
 bool ShadeBehaviour::stopGroupTarget(uint32_t now) {
+  settingMyPos = false;
   referenceRun = {};
   if(this->hasPendingGroupStart()) {
     // Stopping before the start has fully gone on air could send My to a
@@ -108,6 +109,7 @@ bool ShadeBehaviour::stopGroupTarget(uint32_t now) {
 bool ShadeBehaviour::moveToGroupTarget(float target, uint32_t now) {
   if(calibratedLift() && s.referenceRequired && target > 0 && target < 100) return false;
   if(!(target >= 0 && target <= 100)) return false;
+  settingMyPos = false;
   // The old estimate can already be at this endpoint. Keep the accepted
   // press and its full recovery clock instead of transmitting another one.
   if(referenceRun.ticket && target == limitTarget(referenceRun.direction) &&

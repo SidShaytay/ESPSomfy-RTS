@@ -309,6 +309,91 @@ static void test_operator_endpoint_anchor_is_separate_from_estimated_positions()
   r.behaviour.restore(100,0,-1,-1);
   TEST_ASSERT_FALSE(r.state().endpointConfirmed);
 }
+// Plays the radio for whatever the shade queues, latency ms late, until it rests.
+static void ride(Rig &r, uint32_t latency) {
+  size_t done = 0;
+  while(done < r.link.sent.size() && r.link.sent[done].queuedAt < r.now) done++;
+  for(int i = 0; i < 3000; i++) {
+    r.run(10);
+    while(done < r.link.sent.size()) {
+      r.run(latency);
+      r.completePress(r.link.sent[done++].ticket);
+    }
+  }
+}
+static void test_repeating_a_reached_target_sends_nothing() {
+  for(uint32_t latency : {10u, 50u, 120u, 300u}) {
+    Rig r;
+    TEST_ASSERT_TRUE(r.behaviour.moveToTarget(50, -1, r.now));
+    ride(r, latency);
+    const float rest = r.state().currentPos;
+    TEST_ASSERT_TRUE(rest > 50);
+    TEST_ASSERT_EQUAL(2, r.link.sent.size());
+    TEST_ASSERT_TRUE(r.behaviour.moveToTarget(50, -1, r.now));
+    TEST_ASSERT_TRUE(r.behaviour.moveToGroupTarget(50, r.now));
+    ride(r, latency);
+    TEST_ASSERT_EQUAL(2, r.link.sent.size());
+    TEST_ASSERT_EQUAL_FLOAT(rest, r.state().currentPos);
+  }
+}
+static void test_a_target_close_by_still_moves() {
+  Rig r;
+  r.behaviour.moveToTarget(50, -1, r.now);
+  ride(r, 20);
+  r.behaviour.moveToTarget(51, -1, r.now);
+  TEST_ASSERT_EQUAL(3, r.link.sent.size());
+}
+static void test_a_target_is_reached_only_while_the_shade_stays_there() {
+  Rig corrected;
+  corrected.behaviour.moveToTarget(50, -1, corrected.now);
+  ride(corrected, 20);
+  corrected.behaviour.setPosition(60, -1);
+  corrected.behaviour.moveToTarget(50, -1, corrected.now);
+  TEST_ASSERT_EQUAL(3, corrected.link.sent.size());
+  // Stopped on the way is not reached.
+  Rig stopped;
+  stopped.behaviour.moveToTarget(50, -1, stopped.now);
+  stopped.completePress(stopped.link.sent.back().ticket);
+  stopped.run(2500);
+  TEST_ASSERT_TRUE(stopped.behaviour.stopGroupTarget(stopped.now));
+  stopped.completePress(stopped.link.sent.back().ticket);
+  stopped.run(1000);
+  const size_t sent = stopped.link.sent.size();
+  stopped.behaviour.moveToTarget(50, -1, stopped.now);
+  TEST_ASSERT_EQUAL(sent + 1, stopped.link.sent.size());
+}
+static void test_simulated_favorite_is_not_sought_again_once_there() {
+  Rig r;
+  r.settings.simMy = true;
+  r.behaviour.restore(0, 0, 50, -1);
+  TEST_ASSERT_TRUE(r.behaviour.moveToMyPosition(r.now));
+  ride(r, 50);
+  const float rest = r.state().currentPos;
+  const size_t sent = r.link.sent.size();
+  TEST_ASSERT_TRUE(r.behaviour.sendCommand(somfy_commands::My, 1, 0, r.now));
+  ride(r, 50);
+  TEST_ASSERT_EQUAL(sent, r.link.sent.size());
+  TEST_ASSERT_EQUAL_FLOAT(rest, r.state().currentPos);
+}
+static void test_clearing_a_simulated_favorite_clears_it_despite_the_overshoot() {
+  for(uint32_t latency : {10u, 120u, 300u}) {
+    for(bool visited : {false, true}) {
+      Rig r;
+      r.settings.simMy = true;
+      r.behaviour.restore(0, 0, 50, -1);
+      if(visited) {
+        r.behaviour.moveToMyPosition(r.now);
+        ride(r, latency);
+      }
+      TEST_ASSERT_TRUE(r.behaviour.setMyPosition(50, -1, r.now));
+      ride(r, latency);
+      TEST_ASSERT_EQUAL_FLOAT(-1, r.state().myPos);
+      ASSERT_CMD(somfy_commands::My, r.link.sent.back().command);
+      TEST_ASSERT_EQUAL_UINT8(35, r.link.sent.back().repeats);
+    }
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_operator_endpoint_anchor_is_separate_from_estimated_positions);
@@ -327,5 +412,10 @@ int main() {
   RUN_TEST(test_group_same_direction_retarget_during_takeup_preserves_original_run);
   RUN_TEST(test_group_reversal_uses_shorter_reversal_takeup_after_actual_stop_outcome);
   RUN_TEST(test_direct_nonlinear_profile_has_no_segmented_takeup);
+  RUN_TEST(test_repeating_a_reached_target_sends_nothing);
+  RUN_TEST(test_a_target_close_by_still_moves);
+  RUN_TEST(test_a_target_is_reached_only_while_the_shade_stays_there);
+  RUN_TEST(test_simulated_favorite_is_not_sought_again_once_there);
+  RUN_TEST(test_clearing_a_simulated_favorite_clears_it_despite_the_overshoot);
   return UNITY_END();
 }
