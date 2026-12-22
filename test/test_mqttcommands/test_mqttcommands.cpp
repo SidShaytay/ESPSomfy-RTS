@@ -52,6 +52,26 @@ static void test_the_payload_need_not_be_terminated() {
   TEST_ASSERT_EQUAL_INT8(42, req.target);
 }
 
+static void test_a_payload_that_is_not_a_number_is_refused() {
+  // Read as 0 these would open the shade, send My or turn the sun flag off.
+  for(const char *value : {"", " ", "unknown", "unavailable", "None", "nan", "-", "+", ".5", "30x", "3 0", "1e2", "0x10", "--1",
+      "99999999999999999999"}) {
+    for(const char *pattern : MQTT_COMMAND_TOPICS) {
+      std::string topic = std::string("espsomfy/") + pattern;
+      topic.replace(topic.find('+'), 1, "3");
+      TEST_ASSERT_FALSE_MESSAGE(parse(topic.c_str(), value), (topic + " '" + value + "'").c_str());
+    }
+  }
+}
+static void test_numbers_may_have_a_sign_decimals_and_space_around_them() {
+  TEST_ASSERT_TRUE(parse("espsomfy/shades/4/target/set", "50.0"));
+  TEST_ASSERT_EQUAL_INT8(50, req.target);
+  TEST_ASSERT_TRUE(parse("espsomfy/shades/4/target/set", " 30\r\n"));
+  TEST_ASSERT_EQUAL_INT8(30, req.target);
+  TEST_ASSERT_TRUE(parse("espsomfy/shades/4/direction/set", "+1"));
+  assertCommand(somfy_commands::Down);
+}
+
 /*********************************************************************
  * Shades
  ********************************************************************/
@@ -159,6 +179,8 @@ int main(int argc, char **argv) {
   RUN_TEST(test_the_root_topic_may_be_empty_or_have_slashes);
   RUN_TEST(test_topics_it_does_not_take);
   RUN_TEST(test_the_payload_need_not_be_terminated);
+  RUN_TEST(test_a_payload_that_is_not_a_number_is_refused);
+  RUN_TEST(test_numbers_may_have_a_sign_decimals_and_space_around_them);
   RUN_TEST(test_targets_must_be_in_range);
   RUN_TEST(test_tilt_target);
   RUN_TEST(test_direction_sends_up_down_or_my);

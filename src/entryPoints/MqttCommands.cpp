@@ -1,4 +1,3 @@
-#include <stdlib.h>
 #include <string.h>
 #include "MqttCommands.h"
 
@@ -25,6 +24,31 @@ struct segment_t {
   size_t len = 0;
   bool is(const char *word) const { return this->len == strlen(word) && strncmp(this->s, word, this->len) == 0; }
 };
+// The whole payload as a number.  Text, an empty payload and anything after the
+// number are refused: read as 0 they would open the shade or send My.  Decimals
+// are dropped, since a Home Assistant template can make 50 into 50.0.
+bool parseValue(const uint8_t *payload, size_t length, int &val) {
+  const auto space = [](uint8_t c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+  const auto digit = [](uint8_t c) { return c >= '0' && c <= '9'; };
+  size_t i = 0;
+  while(i < length && space(payload[i])) i++;
+  while(length > i && space(payload[length - 1])) length--;
+  const bool negative = i < length && payload[i] == '-';
+  if(negative || (i < length && payload[i] == '+')) i++;
+  if(i == length || !digit(payload[i])) return false;
+  int parsed = 0;
+  for(; i < length && digit(payload[i]); i++) {
+    parsed = parsed * 10 + (payload[i] - '0');
+    if(parsed > 10000) return false; // Far beyond any value a topic takes.
+  }
+  if(i < length && payload[i] == '.') {
+    i++;
+    while(i < length && digit(payload[i])) i++;
+  }
+  if(i != length) return false;
+  val = negative ? -parsed : parsed;
+  return true;
+}
 bool inRange(int val) { return val >= 0 && val <= 100; }
 somfy_commands directionCommand(int val) {
   if(val < 0) return somfy_commands::Up;
@@ -56,11 +80,8 @@ bool parseMqttCommand(const char *topic, const uint8_t *payload, size_t length, 
     id = id * 10 + (seg[1].s[i] - '0');
   }
   if(id > 255) return false;
-  char value[16];
-  const size_t n = length < sizeof(value) - 1 ? length : sizeof(value) - 1;
-  memcpy(value, payload, n);
-  value[n] = '\0';
-  const int val = atoi(value);
+  int val = 0;
+  if(!parseValue(payload, length, val)) return false;
   const segment_t &cmd = seg[2];
 
   shade_request_t r;

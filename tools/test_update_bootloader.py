@@ -5,7 +5,6 @@ import tempfile
 import unittest
 import test_lilygo_manifest as fixtures
 import update_bootloader as b
-from update_profiles import load_profile
 
 
 class BootloaderTests(unittest.TestCase):
