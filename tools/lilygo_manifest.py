@@ -270,7 +270,14 @@ def artifact_manifest(out):
         raise ValueError('missing ELF symbols')
     evidence = build_evidence(out)
     environment = evidence['compiler']['env_name']
-    compiled_web = {'FW_VERSION': '"v' + web['version'] + '"',
+    from build_version import is_build_of
+    defined = [entry.partition('=')[2] for entry in evidence['compiler']['defines']
+               if entry.partition('=')[0] == 'FW_VERSION']
+    # A development build adds its commit to the web version it carries.
+    if (len(defined) != 1 or not re.fullmatch(r'"v[^"]+"', defined[0]) or
+            not is_build_of(defined[0][2:-1], web['version'])):
+        raise ValueError('compiler FW_VERSION differs from bundled web bytes/source version')
+    compiled_web = {'FW_VERSION': defined[0],
                     'ESPSOMFY_APP_COMPAT': '"' + web['compatibility'] + '"'}
     for name, value in compiled_web.items():
         found=[entry.partition('=')[2] for entry in evidence['compiler']['defines']
