@@ -410,6 +410,8 @@ jobs:
           ref: ${{ github.event.release.target_commitish }}
           persist-credentials: true # pushes the version bump
 
+      # Normally finds nothing to do: main is protected and refuses this push, so
+      # the version is set in a pull request first (AGENTS.md, Releases).
       - name: Commit version update
         env:
           TAG: ${{ github.event.release.tag_name }}

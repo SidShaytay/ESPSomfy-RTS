@@ -34,6 +34,17 @@ Keep commits focused and explain the problem and resulting behavior in PRs, link
 
 GitHub Issues in SidShaytay/ESPSomfy-RTS is the authoritative status record. Use parent/sub-issues, dependencies, acceptance and verification evidence; record blockers before closing issues. Use separate branches/worktrees for concurrent edits and preserve other worktrees' changes. Use `git-agent` for Git and `gh-agent` as `r-sidshaytay` for GitHub; stop if another account is active. `tasks/plan.md` and `tasks/CONTINUE.md` retain the historical bring-up context; the current issue’s limits take precedence.
 
+## Releases
+
+`main` is protected: changes need a pull request with passing checks, and force-pushes and deletion are blocked. No approval is required. If a required check in `.github/workflows/` is renamed or removed, Sid must update the "Protect main" ruleset, or every pull request waits for it forever.
+
+Before publishing a release, set its version in a pull request and merge it:
+
+1. Run `bash .github/set_version.sh v4.4.0` with the new version, and commit the files it changes.
+2. Merge that pull request, then publish the release from `main` with the same tag.
+
+If the version doesn't match the tag, the release workflow tries to push the change straight to `main`, which the protection blocks. The release files are already uploaded by then, but the run fails and `main` keeps the old version. To recover, merge the version pull request afterwards.
+
 ## What needs Sid’s permission
 
 - Obtain explicit authorization for the requested live stage: controller access/backup, flashing and its reboot, HA deployment/restart, RF or motor tests, pairing, calibration, or motor-limit changes. Continue stages already authorized in the current session without asking again; flashing permission does not authorize movement tests.
