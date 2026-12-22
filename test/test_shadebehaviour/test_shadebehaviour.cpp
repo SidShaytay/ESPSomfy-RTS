@@ -11,7 +11,6 @@
 #define ASSERT_CMD(expected, actual) TEST_ASSERT_EQUAL_HEX8(static_cast<uint8_t>(expected), static_cast<uint8_t>(actual))
 
 static const uint32_t ADDRESS = 0x123456;
-static const uint32_t REMOTE = 0x654321;
 
 // One command the shade sent through its MotorLink.
 struct Sent {
@@ -981,6 +980,142 @@ static void test_pending_group_start_without_outcome_times_out() {
   ASSERT_POS(0,r.st().currentPos); TEST_ASSERT_TRUE(r.b.isIdle());
   TEST_ASSERT_EQUAL_UINT(0,r.link.sent.size());
 }
+/*********************************************************************
+ * Tilting shades: flipped remotes and favorites
+ ********************************************************************/
+static void flippedPress(tilt_types type, bool flip, bool down, bool held) {
+  Rig r;
+  r.settings.shadeType = shade_types::blind;
+  r.settings.tiltType = type;
+  r.remote.flipCommands = flip;
+  r.b.restore(50, 50, -1, -1);
+  r.press(down != flip ? somfy_commands::Down : somfy_commands::Up, held ? 25 : 0);
+  r.wait(600);
+  // A long press tilts a tilt motor and lifts in euromode, a short one the other.
+  const bool tilt = held == (type == tilt_types::tiltmotor);
+  ASSERT_POS(down ? 100 : 0, tilt ? r.st().tiltTarget : r.st().target);
+  ASSERT_POS(50, tilt ? r.st().target : r.st().tiltTarget);
+  TEST_ASSERT_EQUAL(0, r.link.sent.size());
+}
+static void test_flipped_remote_press_is_tracked_the_way_the_motor_moves() {
+  for(auto type : {tilt_types::tiltmotor, tilt_types::euromode})
+    for(bool flip : {false, true})
+      for(bool down : {false, true})
+        for(bool held : {false, true}) flippedPress(type, flip, down, held);
+}
+static void test_a_long_held_press_is_announced_once() {
+  for(auto type : {tilt_types::tiltmotor, tilt_types::euromode}) {
+    // Down also announces the press as it arrives, so count what waiting adds.
+    Rig r;
+    r.settings.shadeType = shade_types::blind;
+    r.settings.tiltType = type;
+    r.b.restore(50, 50, -1, -1);
+    r.press(somfy_commands::Up, 25);
+    const size_t before = r.events.commands.size();
+    r.wait(600);
+    TEST_ASSERT_EQUAL(before + 1, r.events.commands.size());
+  }
+}
+static void test_asking_for_the_favorite_again_clears_it() {
+  for(auto type : {tilt_types::tiltonly, tilt_types::tiltmotor, tilt_types::integrated}) {
+    Rig r;
+    r.settings.shadeType = shade_types::blind;
+    r.settings.tiltType = type;
+    const bool only = type == tilt_types::tiltonly;
+    r.b.restore(only ? 100 : 40, 30, only ? -1 : 40, 30);
+    TEST_ASSERT_TRUE(r.b.setMyPosition(only ? 100 : 40, 30, r.now));
+    r.events.changed = 0;
+    r.run(100);
+    TEST_ASSERT_EQUAL_FLOAT(-1, r.st().myPos);
+    TEST_ASSERT_EQUAL_FLOAT(-1, r.st().myTiltPos);
+    // MQTT hears about it, and the motor got a short My and then the long one.
+    TEST_ASSERT_EQUAL(!only, !!(r.events.changed & SHADE_CHANGED_MY_POS));
+    TEST_ASSERT_TRUE(r.events.changed & SHADE_CHANGED_MY_TILT_POS);
+    TEST_ASSERT_EQUAL(2, r.link.sent.size());
+    ASSERT_CMD(somfy_commands::My, r.lastSent().cmd);
+    TEST_ASSERT_EQUAL_UINT8(35, r.lastSent().repeat);
+    // A long press that doesn't go out in full leaves the favorite as it was.
+    r.event(tx_event_t::dropped, r.lastSent().ticket);
+    TEST_ASSERT_EQUAL_FLOAT(30, r.st().myTiltPos);
+  }
+}
+static void test_tilt_only_favorite_never_gets_a_lift() {
+  Rig r;
+  r.settings.shadeType = shade_types::blind;
+  r.settings.tiltType = tilt_types::tiltonly;
+  r.settings.tiltTime = 1000;
+  r.b.restore(100, 30, -1, -1);
+  TEST_ASSERT_TRUE(r.b.setMyPosition(100, 60, r.now));
+  r.onAir();
+  r.run(2000);
+  TEST_ASSERT_EQUAL_FLOAT(-1, r.st().myPos);
+  ASSERT_POS(60, r.st().myTiltPos);
+}
+static void test_a_new_command_drops_a_favorite_not_reached_yet() {
+  Rig r;
+  r.settings.simMy = true;
+  r.b.restore(0, 0, 50, -1);
+  TEST_ASSERT_TRUE(r.b.setMyPosition(50, -1, r.now)); // clears it once there
+  r.onAir();
+  r.run(1000);
+  TEST_ASSERT_TRUE(r.b.moveToTarget(80, -1, r.now));
+  r.onAir();
+  r.run(12000);
+  ASSERT_POS(80, r.st().currentPos);
+  TEST_ASSERT_EQUAL_FLOAT(50, r.st().myPos);
+  for(const auto &sent : r.link.sent) TEST_ASSERT_TRUE(sent.repeat < 35);
+}
+static void longMy(tilt_types type, float pos, float tilt, float myPos, float myTilt, float wantPos, float wantTilt) {
+  Rig r;
+  r.settings.shadeType = shade_types::blind;
+  r.settings.tiltType = type;
+  r.b.restore(pos, tilt, myPos, myTilt);
+  r.press(somfy_commands::My, 40);
+  r.wait(600);
+  TEST_ASSERT_EQUAL_FLOAT(wantPos, r.st().myPos);
+  TEST_ASSERT_EQUAL_FLOAT(wantTilt, r.st().myTiltPos);
+}
+static void test_long_my_on_the_remote_compares_the_tilt_too() {
+  // Same lift, another tilt: a new favorite.
+  longMy(tilt_types::integrated, 40, 70, 40, 30, 40, 70);
+  longMy(tilt_types::integrated, 40, 30, 40, 30, -1, -1);
+  longMy(tilt_types::integrated, 20, 30, 40, 30, 20, 30);
+  // A favorite without a tilt is matched on its lift.
+  longMy(tilt_types::integrated, 40, 70, 40, -1, -1, -1);
+  longMy(tilt_types::tiltonly, 100, 30, -1, 30, -1, -1);
+  longMy(tilt_types::tiltonly, 100, 70, -1, 30, -1, 70);
+  longMy(tilt_types::none, 40, 0, 40, -1, -1, -1);
+}
+/*********************************************************************
+ * Flipped positions
+ ********************************************************************/
+static void test_flipped_position_is_published_when_the_shown_number_changes() {
+  Rig r;
+  r.settings.shadeType = shade_types::blind;
+  r.settings.tiltType = tilt_types::integrated;
+  r.settings.flipPosition = true;
+  r.b.setPosition(50.4f, 50.4f); // shown as 49
+  r.events.changed = 0;
+  r.b.setPosition(50, 50); // shown as 50
+  TEST_ASSERT_TRUE(r.events.changed & SHADE_CHANGED_POSITION);
+  TEST_ASSERT_TRUE(r.events.changed & SHADE_CHANGED_TILT_POSITION);
+  r.b.setPosition(50.4f, 50.4f);
+  r.events.changed = 0;
+  r.b.setPosition(50.9f, 50.9f); // still 49
+  TEST_ASSERT_FALSE(r.events.changed & (SHADE_CHANGED_POSITION | SHADE_CHANGED_TILT_POSITION));
+}
+static void test_favorite_where_a_flipped_shade_is_does_not_move_it() {
+  Rig r;
+  r.settings.flipPosition = true;
+  r.b.setPosition(50.4f, -1);
+  // Clients see 49 and send it back, stored as 51.
+  TEST_ASSERT_TRUE(r.b.setMyPosition(51, -1, r.now));
+  TEST_ASSERT_EQUAL(1, r.link.sent.size());
+  ASSERT_CMD(somfy_commands::My, r.lastSent().cmd);
+  TEST_ASSERT_EQUAL_UINT8(35, r.lastSent().repeat);
+  TEST_ASSERT_EQUAL_FLOAT(50.4f, r.st().myPos);
+}
+
 int main(int argc, char **argv) {
   UNITY_BEGIN();
   RUN_TEST(test_group_favorite_displaces_position_simmy_and_programming_sequences);
@@ -1054,5 +1189,13 @@ int main(int argc, char **argv) {
   RUN_TEST(test_garage_my_toggles_open_and_shut);
   RUN_TEST(test_travel_across_the_millis_wrap);
   RUN_TEST(test_restore_set_position_and_clear_tilt);
+  RUN_TEST(test_flipped_remote_press_is_tracked_the_way_the_motor_moves);
+  RUN_TEST(test_a_long_held_press_is_announced_once);
+  RUN_TEST(test_asking_for_the_favorite_again_clears_it);
+  RUN_TEST(test_tilt_only_favorite_never_gets_a_lift);
+  RUN_TEST(test_a_new_command_drops_a_favorite_not_reached_yet);
+  RUN_TEST(test_long_my_on_the_remote_compares_the_tilt_too);
+  RUN_TEST(test_flipped_position_is_published_when_the_shown_number_changes);
+  RUN_TEST(test_favorite_where_a_flipped_shade_is_does_not_move_it);
   return UNITY_END();
 }

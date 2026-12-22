@@ -31,6 +31,7 @@ void ShadeBehaviour::clear() {
   this->settingMyPos = false;
   this->settingPos = false;
   this->settingTiltPos = false;
+  this->restRequest = -1.0f;
   this->awaitMy = 0;
   this->s.endpointConfirmed = false;
   this->s.referenceRequired = false;
@@ -63,6 +64,7 @@ void ShadeBehaviour::restore(float pos, float tiltPos, float myPos, float myTilt
   this->s.endpointConfirmed = false;
   invalidateFavouriteObservation();
   this->liftDirection = this->lastLiftDirection = 0;
+  this->restRequest = -1.0f;
   this->s.currentPos = pos;
   this->s.currentTiltPos = tiltPos;
   this->s.myPos = myPos;
@@ -190,10 +192,11 @@ void ShadeBehaviour::tick(uint32_t now) {
         // At the end limit the motor stops by itself.  If the stop doesn't go
         // out the shade is now running on to the limit so leave the tilt be.
         if(this->s.target == 100.0 || this->sendStop(1, false, now)) {
+          this->stopRequest = this->s.target;
           if(!isAtTarget()) {
             ESP_LOGD(TAG, "We are not at our tilt target: %.2f", this->s.tiltTarget);
             // We now need to move the tilt to the position we requested.
-            this->moveToTiltTarget(this->s.tiltTarget, now);
+            this->startTiltTarget(this->s.tiltTarget, now);
           }
         }
         else return;
@@ -224,10 +227,11 @@ void ShadeBehaviour::tick(uint32_t now) {
         // At the end limit the motor stops by itself.  If the stop doesn't go
         // out the shade is now running on to the limit so leave the tilt be.
         if(this->s.target == 0.0 || this->sendStop(-1, false, now)) {
+          this->stopRequest = this->s.target;
           if(!isAtTarget()) {
             ESP_LOGD(TAG, "We are not at our tilt target: %.2f", this->s.tiltTarget);
             // We now need to move the tilt to the position we requested.
-            this->moveToTiltTarget(this->s.tiltTarget, now);
+            this->startTiltTarget(this->s.tiltTarget, now);
           }
         }
         else return;
@@ -315,18 +319,12 @@ void ShadeBehaviour::tick(uint32_t now) {
     // will send the shade back to its original My position.
     const float oldMyPos = this->s.myPos;
     const float oldMyTiltPos = this->s.myTiltPos;
-    if(this->settings.tiltType != tilt_types::none) {
-      if(this->s.myTiltPos == this->s.currentTiltPos && this->s.myPos == this->s.currentPos) this->s.myPos = this->s.myTiltPos = -1;
-      else {
-        this->p_myPos(this->s.currentPos);
-        this->p_myTiltPos(this->s.currentTiltPos);
-      }
-    }
-    else {
-      this->p_myTiltPos(-1);
-      if(this->s.myPos == this->s.currentPos) this->p_myPos(-1);
-      else this->p_myPos(this->s.currentPos);
-    }
+    // Whether this clears it was decided when it was asked for: a calibrated
+    // shade rests close to its favorite, not exactly on it.
+    const bool lift = !this->clearingMyPos && this->settings.tiltType != tilt_types::tiltonly;
+    const bool tilt = !this->clearingMyPos && this->settings.tiltType != tilt_types::none;
+    this->p_myPos(lift ? this->s.currentPos : -1.0f);
+    this->p_myTiltPos(tilt ? this->s.currentTiltPos : -1.0f);
     // Give the motor time to settle at the target before it is told to store it.
     this->sendSetMy(200, oldMyPos, oldMyTiltPos, now);
     this->settingMyPos = false;
@@ -345,14 +343,14 @@ float ShadeBehaviour::p_currentPos(float pos) {
   float old = this->s.currentPos;
   this->s.currentPos = pos;
   if(old != pos) invalidateFavouriteObservation();
-  if(floor(old) != floor(pos)) this->events.onChanged(SHADE_CHANGED_POSITION);
+  if(this->transformPosition(old) != this->transformPosition(pos)) this->events.onChanged(SHADE_CHANGED_POSITION);
   return old;
 }
 float ShadeBehaviour::p_currentTiltPos(float pos) {
   float old = this->s.currentTiltPos;
   this->s.currentTiltPos = pos;
   if(old != pos) invalidateFavouriteObservation();
-  if(floor(old) != floor(pos)) this->events.onChanged(SHADE_CHANGED_TILT_POSITION);
+  if(this->transformPosition(old) != this->transformPosition(pos)) this->events.onChanged(SHADE_CHANGED_TILT_POSITION);
   return old;
 }
 bool ShadeBehaviour::p_flag(somfy_flags_t flag, bool val) {
@@ -441,6 +439,14 @@ float ShadeBehaviour::p_myTiltPos(float pos) {
 bool ShadeBehaviour::isIdle() const { 
   return this->isAtTarget() && this->s.direction == 0 && this->s.tiltDirection == 0; 
 }
+bool ShadeBehaviour::restsAtFavourite() const {
+  // A favorite may leave the lift or the tilt out; that one then doesn't count.
+  const bool lift = this->settings.tiltType != tilt_types::tiltonly && this->s.myPos >= 0.0f;
+  const bool tilt = this->settings.tiltType != tilt_types::none && this->s.myTiltPos >= 0.0f;
+  return (lift || tilt) &&
+    (!lift || floor(this->s.myPos) == floor(this->s.currentPos)) &&
+    (!tilt || floor(this->s.myTiltPos) == floor(this->s.currentTiltPos));
+}
 void ShadeBehaviour::onWaitingFrame(uint32_t now) {
   if(this->shadeId == 255) {
     this->lastFrame.await = 0; 
@@ -456,7 +462,7 @@ void ShadeBehaviour::onWaitingFrame(uint32_t now) {
       case somfy_commands::Up:
         if(this->settings.tiltType == tilt_types::tiltmotor) { // Theoretically this should get here unless it does have a tilt motor.
           if(this->lastFrame.repeats >= TILT_REPEATS) {
-            int8_t dir = this->lastFrame.cmd == somfy_commands::Up ? -1 : 1;
+            int8_t dir = cmd == somfy_commands::Up ? -1 : 1;
             this->p_tiltTarget(dir > 0 ? 100.0f : 0.0f);
             this->setTiltMovement(dir, now);
             this->lastFrame.processed = true;
@@ -465,20 +471,16 @@ void ShadeBehaviour::onWaitingFrame(uint32_t now) {
             this->emitCommand(cmd, "remote", this->lastFrame.remoteAddress);
           }
           else {
-            int8_t dir = this->lastFrame.cmd == somfy_commands::Up ? -1 : 1;
+            int8_t dir = cmd == somfy_commands::Up ? -1 : 1;
             this->p_target(dir > 0 ? 100 : 0);
             this->setMovement(dir, now);
-            this->lastFrame.processed = true;
-            this->emitCommand(cmd, "remote", this->lastFrame.remoteAddress);
-          }
-          if(this->lastFrame.repeats > TILT_REPEATS + 2) {
             this->lastFrame.processed = true;
             this->emitCommand(cmd, "remote", this->lastFrame.remoteAddress);
           }
         }
         else if(this->settings.tiltType == tilt_types::euromode) {
           if(this->lastFrame.repeats >= TILT_REPEATS) {
-            int8_t dir = this->lastFrame.cmd == somfy_commands::Up ? -1 : 1;
+            int8_t dir = cmd == somfy_commands::Up ? -1 : 1;
             this->p_target(dir > 0 ? 100.0f : 0.0f);
             this->setMovement(dir, now);
             this->lastFrame.processed = true;
@@ -487,13 +489,9 @@ void ShadeBehaviour::onWaitingFrame(uint32_t now) {
             this->emitCommand(cmd, "remote", this->lastFrame.remoteAddress);
           }
           else {
-            int8_t dir = this->lastFrame.cmd == somfy_commands::Up ? -1 : 1;
+            int8_t dir = cmd == somfy_commands::Up ? -1 : 1;
             this->p_tiltTarget(dir > 0 ? 100 : 0);
             this->setTiltMovement(dir, now);
-            this->lastFrame.processed = true;
-            this->emitCommand(cmd, "remote", this->lastFrame.remoteAddress);
-          }
-          if(this->lastFrame.repeats > TILT_REPEATS + 2) {
             this->lastFrame.processed = true;
             this->emitCommand(cmd, "remote", this->lastFrame.remoteAddress);
           }
@@ -501,13 +499,13 @@ void ShadeBehaviour::onWaitingFrame(uint32_t now) {
         break;
       case somfy_commands::My:
         if(this->lastFrame.repeats >= SETMY_REPEATS && this->isIdle()) {
-          if(floor(this->s.myPos) == floor(this->s.currentPos)) {
+          if(this->restsAtFavourite()) {
             // We are clearing it.
             this->p_myPos(-1);
             this->p_myTiltPos(-1);
           }
           else {
-            this->p_myPos(this->s.currentPos);
+            this->p_myPos(this->settings.tiltType == tilt_types::tiltonly ? -1.0f : this->s.currentPos);
             this->p_myTiltPos(this->s.currentTiltPos);
           }
           this->commitMyPosition();
@@ -1013,6 +1011,8 @@ void ShadeBehaviour::onTxEvent(const somfy_tx_event_t &evt) {
       const float target = this->groupNextTarget;
       this->tx.stopTicket = 0;
       this->resetGroupFlags();
+      this->restRequest = this->stopRequest;
+      this->restPos = this->s.currentPos;
       this->commitShadePosition();
       if(deferred && !this->moveToGroupTarget(target, evt.at))
         ESP_LOGW(TAG, "[Shade %u] Deferred group target refused; remaining stopped", this->shadeId);
@@ -1067,6 +1067,7 @@ bool ShadeBehaviour::queueStop(int8_t dir, bool tilt, uint32_t now) {
     this->tx.stopSent(sent.ticket, now, dir, tilt);
     this->groupStopPos = this->s.currentPos;
     this->groupStopOnAir = false;
+    this->stopRequest = -1.0f; // tick() fills it in for a stop at the target.
     return true;
   }
   return false;
@@ -1116,6 +1117,7 @@ void ShadeBehaviour::runToLimit(int8_t dir, bool tilt, uint32_t since) {
 }
 void ShadeBehaviour::applySensorMove(SensorMove move) {
   const SensorTargets t = sensorTargets(move, this->settings.tiltType, this->s.myPos, this->s.myTiltPos);
+  if(t.setLift || t.setTilt) this->settingMyPos = false;
   if(t.setLift) this->p_target(t.lift);
   if(t.setTilt) this->p_tiltTarget(t.tilt);
 }
@@ -1123,6 +1125,7 @@ bool ShadeBehaviour::applyStep(int8_t dir, uint8_t frameStepSize) {
   const StepTargets t = stepTargets(this->settings.tiltType, dir, this->s.currentPos, this->s.currentTiltPos,
     this->settings.upTime, this->settings.downTime, this->settings.tiltTime, this->settings.stepSize, frameStepSize);
   if(t.action == StepAction::ignore) return false;
+  if(t.setLift || t.setTilt) this->settingMyPos = false;
   if(t.setLift) this->p_target(t.lift);
   if(t.setTilt) this->p_tiltTarget(t.tilt);
   return true;
@@ -1144,17 +1147,26 @@ void ShadeBehaviour::setMovement(int8_t dir, uint32_t now) {
 }
 bool ShadeBehaviour::setMyPosition(int8_t pos, int8_t tilt, uint32_t now) {
   if(!this->isIdle()) return true; // Don't do this if it is moving.
+  // Positions match when clients see the same number, which flipPosition rounds
+  // the other way.
+  const auto same = [this](int8_t wanted, float actual) {
+    return this->transformPosition(wanted) == this->transformPosition(actual);
+  };
+  if(this->settings.tiltType != tilt_types::none && this->settings.tiltType != tilt_types::tiltonly && tilt < 0) tilt = 0;
+  // Asking for the favorite the shade already has clears it.
+  this->clearingMyPos = (this->settings.tiltType == tilt_types::tiltonly || same(pos, this->s.myPos)) &&
+    (this->settings.tiltType == tilt_types::none || same(tilt, this->s.myTiltPos));
   bool sent = true;
   if(this->settings.tiltType == tilt_types::tiltonly) {
     this->p_myPos(-1.0f);    
-    if(tilt != floor(this->s.currentTiltPos)) {
+    if(!same(tilt, this->s.currentTiltPos)) {
       // The favorite is set once we get there, if the move went out.
-      if(tilt == floor(this->s.myTiltPos))
+      if(same(tilt, this->s.myTiltPos))
         sent = this->settingMyPos = this->moveToMyPosition(now);
       else
         sent = this->settingMyPos = this->moveToTarget(100, tilt, now);
     }
-    else if(tilt == floor(this->s.myTiltPos)) {
+    else if(same(tilt, this->s.myTiltPos)) {
       // Of so we need to clear the my position. These motors are finicky so send
       // a my command to ensure we are actually at the my position then send the clear
       // command.  There really is no other way to do this.
@@ -1171,15 +1183,14 @@ bool ShadeBehaviour::setMyPosition(int8_t pos, int8_t tilt, uint32_t now) {
     this->emitState();
   }
   else if(this->settings.tiltType != tilt_types::none) {
-      if(tilt < 0) tilt = 0;
-      if(pos != floor(this->s.currentPos) || tilt != floor(this->s.currentTiltPos)) {
+      if(!same(pos, this->s.currentPos) || !same(tilt, this->s.currentTiltPos)) {
         // The favorite is set once we get there, if the move went out.
-        if(pos == floor(this->s.myPos) && tilt == floor(this->s.myTiltPos))
+        if(same(pos, this->s.myPos) && same(tilt, this->s.myTiltPos))
           sent = this->settingMyPos = this->moveToMyPosition(now);
         else
           sent = this->settingMyPos = this->moveToTarget(pos, tilt, now);
       }
-      else if(pos == floor(this->s.myPos) && tilt == floor(this->s.myTiltPos)) {
+      else if(same(pos, this->s.myPos) && same(tilt, this->s.myTiltPos)) {
         // Of so we need to clear the my position. These motors are finicky so send
         // a my command to ensure we are actually at the my position then send the clear
         // command.  There really is no other way to do this.
@@ -1196,14 +1207,14 @@ bool ShadeBehaviour::setMyPosition(int8_t pos, int8_t tilt, uint32_t now) {
       this->emitState();
   }
   else {
-    if(pos != floor(this->s.currentPos)) {
+    if(!same(pos, this->s.currentPos)) {
       // The favorite is set once we get there, if the move went out.
-      if(pos == floor(this->s.myPos))
+      if(same(pos, this->s.myPos))
         sent = this->settingMyPos = this->moveToMyPosition(now);
       else
         sent = this->settingMyPos = this->moveToTarget(pos, -1.0f, now);
     }
-    else if(pos == floor(this->s.myPos)) {
+    else if(same(pos, this->s.myPos)) {
       // Of so we need to clear the my position. These motors are finicky so send
       // a my command to ensure we are actually at the my position then send the clear
       // command.  There really is no other way to do this.
@@ -1251,6 +1262,7 @@ bool ShadeBehaviour::moveToMyPosition(uint32_t now) {
     this->p_currentPos(100.0f);
     this->p_myPos(-1.0f);
   }
+  if(this->settings.simMy && this->restsAtRequest(this->s.myPos)) return true;
   if(this->s.currentPos == this->s.myPos) {
     if(this->settings.tiltType != tilt_types::none) {
       if(this->s.currentTiltPos == this->s.myTiltPos) return true; // Nothing to see here since we are already here.
@@ -1271,6 +1283,7 @@ bool ShadeBehaviour::moveToMyPosition(uint32_t now) {
 }
 bool ShadeBehaviour::sendCommand(somfy_commands cmd, uint8_t repeat, uint8_t stepSize, uint32_t now, uint32_t *ticket) {
   if(ticket) *ticket=0;
+  if(commandSupersedesPositioning(cmd)) this->settingMyPos = false;
   if(calibratedLift() && !stepSize) {
     if(cmd == somfy_commands::Up || cmd == somfy_commands::Down) {
       if(idleForAdministration()) return startLiftTarget(cmd == somfy_commands::Up ? 0 : 100, repeat, now, ticket);
@@ -1371,6 +1384,7 @@ bool ShadeBehaviour::sendCommand(somfy_commands cmd, uint8_t repeat, uint8_t ste
 }
 uint8_t ShadeBehaviour::tiltRepeats() const { return this->settings.tiltType == tilt_types::tiltmotor ? TILT_REPEATS : this->remote.repeats; }
 bool ShadeBehaviour::sendTiltCommand(somfy_commands cmd, uint32_t now) {
+  this->settingMyPos = false;
   float target;
   if(cmd == somfy_commands::Up) target = 0.0f;
   else if(cmd == somfy_commands::Down) target = 100.0f;
@@ -1381,6 +1395,10 @@ bool ShadeBehaviour::sendTiltCommand(somfy_commands cmd, uint32_t now) {
   return true;
 }
 bool ShadeBehaviour::moveToTiltTarget(float target, uint32_t now) {
+  this->settingMyPos = false;
+  return this->startTiltTarget(target, now);
+}
+bool ShadeBehaviour::startTiltTarget(float target, uint32_t now) {
   somfy_commands cmd = somfy_commands::My;
   if(target < this->s.currentTiltPos)
     cmd = somfy_commands::Up;
@@ -1403,6 +1421,7 @@ bool ShadeBehaviour::moveToTiltTarget(float target, uint32_t now) {
   return true;
 }
 bool ShadeBehaviour::moveToTarget(float pos, float tilt, uint32_t now) {
+  this->settingMyPos = false; // setMyPosition sets it again once this is sent.
   if(calibratedLift() && s.referenceRequired && pos > 0 && pos < 100) return false;
   if(calibratedLift()) {
     if(!(pos >= 0 && pos <= 100)) return false;
