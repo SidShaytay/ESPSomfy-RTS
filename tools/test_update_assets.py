@@ -1,7 +1,6 @@
 """Offline exact web-image compatibility tests; no controller connection."""
 import gzip
 import hashlib
-import importlib.util
 from pathlib import Path
 import runpy
 import shutil

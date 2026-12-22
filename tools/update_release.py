@@ -9,8 +9,7 @@ import shutil
 import lilygo_manifest as build
 from update_assets import verify_manifest
 from update_profiles import load_profile
-from update_identity import (BOARD, LAYOUT, stable_tag, MANIFEST_ASSET,
-                             FIRMWARE_ASSET, identity, tags_at_head, source_epoch)
+from update_identity import BOARD, stable_tag, identity, tags_at_head, source_epoch
 
 
 def read_app_compat(source):

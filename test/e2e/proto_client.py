@@ -99,6 +99,7 @@ class ProtoClient:
         self.frames = queue.Queue()
         self.raw = []  # every text frame as received, for fixtures
         self.closed = threading.Event()
+        self.bad_frame = None  # set when the device sent something that isn't a protocol frame
         if self.status == 101:
             threading.Thread(target=self._reader, daemon=True).start()
         else:
@@ -133,8 +134,10 @@ class ProtoClient:
                     self.frames.put(json.loads(text))
                 elif opcode == 8:
                     break
-        except (OSError, SocketClosed, ValueError):
-            pass
+        except (OSError, SocketClosed):
+            pass  # closed, by either side
+        except ValueError as e:
+            self.bad_frame = e
         self.closed.set()
 
     def send_text(self, text):
@@ -168,6 +171,8 @@ class ProtoClient:
         try:
             return self.frames.get(timeout=timeout)
         except queue.Empty:
+            if self.bad_frame:
+                raise ValueError("the device sent a frame that can't be read: %s" % self.bad_frame)
             raise TimeoutError("no frame in %ss" % timeout)
 
     def recv_until(self, predicate, timeout=10):

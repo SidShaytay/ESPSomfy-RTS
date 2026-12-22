@@ -1,5 +1,5 @@
 from pathlib import Path
-import subprocess,sys,os,tempfile
+import subprocess,os,tempfile
 root=Path(__file__).resolve().parents[2]
 json=Path(os.environ.get('ARDUINOJSON_INCLUDE',root/'.pio/libdeps/native/ArduinoJson/src'))
 source=(root/'src/ConfigFile.cpp').read_text()+'\n'+(root/'src/ShadeController.cpp').read_text()+'\n'+(root/'src/ShadeGpio.cpp').read_text()

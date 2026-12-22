@@ -1,6 +1,5 @@
 """Offline release provenance and exact-board rejection tests."""
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 import sys

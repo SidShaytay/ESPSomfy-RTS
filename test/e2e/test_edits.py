@@ -2,7 +2,7 @@
 --edit nothing changes: edits are refused, or set what is already there."""
 import pytest
 
-from test_commands import is_ok, op, pack, synced_model
+from test_commands import is_ok, op, synced_model
 from test_messages import error_name, reply_to
 
 EDIT_OPS = ("addRoom", "addShade", "addGroup", "saveRoom", "saveShade", "saveGroup", "deleteRoom", "deleteShade",

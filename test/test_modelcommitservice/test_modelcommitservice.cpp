@@ -85,10 +85,7 @@ static GitUpdateOwnerToken appSource() {
   TEST_ASSERT_TRUE(gitUpdate.finishTransfer(source,time,true));
   return source;
 }
-static unsigned long clockNow() { return 100; }
-#define millis clockNow
 #include "../../src/ModelCommitService.cpp"
-#undef millis
 void setUp() {
   if(restartReservation.generation)gitUpdate.releaseExternal(restartReservation);
   restartReservation={};
