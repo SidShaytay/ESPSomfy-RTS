@@ -1,5 +1,8 @@
 # ESPSomfy RTS for LILYGO T-Embed CC1101 and CC1101 Plus
 
+> [!IMPORTANT]
+> **Why this fork exists:** it includes security fixes that the [cjkas](https://github.com/cjkas/ESPSomfy-RTS) version doesn't have yet (checked against its `main` branch on December 21, 2026). It also adds features such as LCD controls, guided shutter calibration and verified GitHub updates. See [what changed](#what-changed-from-earlier-firmware) for the security fixes and features.
+
 Control Somfy RTS shutters, blinds and shades from the LILYGO LCD, a browser, or Home Assistant. This fork builds on **cjkas v4.0.2** and adds local LCD controls, web dark mode and verified GitHub updates for both T-Embed CC1101 boards.
 
 Somfy **io-homecontrol** motors do not speak RTS and need a different controller. ESPSomfy supports up to 32 devices and 16 groups; configure the radio frequency to match your motors.
