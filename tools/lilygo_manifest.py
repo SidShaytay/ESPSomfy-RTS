@@ -282,7 +282,7 @@ def artifact_manifest(out):
     target = dict(TARGET, compatible_boards=list(TARGET['compatible_boards']))
     return {'schema': 2, 'web': dict(web, mode='bundled'), 'baseline': BASELINE.copy(), 'target': target,
             'platform': PLATFORM, 'arduino_core': '3.3.12', 'esp_idf': '5.5.5',
-            'pioarduino_core': '6.2.0', 'build_settings': BUILD_SETTINGS.copy(),
+            'pioarduino_core': '6.2.1', 'build_settings': BUILD_SETTINGS.copy(),
             'profile_build_flags': required_flags(environment), 'effective_build': evidence,
             'partitions': table, 'segments': segments,
             'usage': dict(USAGE),
