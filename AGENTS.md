@@ -8,7 +8,7 @@ Firmware builds need pioarduino Core 6.2.1; stock PlatformIO refuses the pinned 
 
 ## Backups and flashing
 
-Follow [the standard flashing procedure](docs/flashing.md). Identify the actual board, running build, features, active app slot and partition layout before choosing an image. Version labels alone do not identify a source revision. Keep changing deployment evidence in the task record and private recovery folder, not in this file.
+Follow [the standard flashing procedure](docs/flashing.md); `bash tools/flash-lilygo.sh` does it in one command. Use its `--quick` backup only when Sid asks for it. Identify the actual board, running build, features, active app slot and partition layout before choosing an image. Version labels alone do not identify a source revision. Keep changing deployment evidence in the task record and private recovery folder, not in this file.
 
 Capture fresh state and counters before every write. Take a verified full-flash backup by default; use the documented firmware-only A/B exception only when Sid explicitly authorizes it. Prefer `/updateFirmware` into the verified inactive slot on an unchanged layout. Preserve NVS, LittleFS, bootloader, partitions and the previous active app. A layout change or USB recovery needs its own exact write/readback plan; never substitute a factory image or erase command. Coordinate matching HA changes separately and compare state after reboot before any movement tests.
 
