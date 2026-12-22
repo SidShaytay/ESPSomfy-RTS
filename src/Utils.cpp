@@ -23,79 +23,6 @@ time_t Timestamp::getUTC() {
   time(&t);
   return t; 
 }
-time_t Timestamp::mkUTCTime(struct tm *dt) {
-  time_t tsBadLocal = mktime(dt);
-
-  struct tm tmUTC;
-  struct tm tmLocal;
-  gmtime_r(&tsBadLocal, &tmUTC);
-  localtime_r(&tsBadLocal, &tmLocal);
-  time_t tsBadUTC = mktime(&tmUTC);
-  time_t tsLocal = mktime(&tmLocal);
-  time_t tsLocalOffset = tsLocal - tsBadUTC;
-  return tsBadLocal + tsLocalOffset;
-}
-time_t Timestamp::parseUTCTime(const char *buff) {
-  struct tm dt;
-  dt.tm_hour = 0;
-  dt.tm_mday = 0;
-  dt.tm_mon = 0;
-  dt.tm_year = 0;
-  dt.tm_wday = 0;
-  dt.tm_yday = 0;
-  dt.tm_isdst = false;
-  char num[5];
-  uint8_t i = 0;
-  memset(num, 0x00, sizeof(num));
-  for(uint8_t j = 0; j < 5 && i < strlen(buff);) {
-    char ch = buff[i++];
-    if(ch == '-') break;
-    if(!isdigit(ch)) continue;
-    else num[j++] = ch;
-  }
-  dt.tm_year = atoi(num)-1900;
-  memset(num, 0x00, sizeof(num));
-  for(uint8_t j = 0; j < 5 && i < strlen(buff);) {
-    char ch = buff[i++];
-    if(ch == '-') break;
-    if(!isdigit(ch)) continue;
-    else num[j++] = ch;
-  }
-  dt.tm_mon = atoi(num)-1;  
-  memset(num, 0x00, sizeof(num));
-  for(uint8_t j = 0; j < 5 && i < strlen(buff);) {
-    char ch = buff[i++];
-    if(ch == '-' || ch == 'T' || ch == 't') break;
-    if(!isdigit(ch)) continue;
-    else num[j++] = ch;
-  }
-  dt.tm_mday = atoi(num);
-  memset(num, 0x00, sizeof(num));
-  for(uint8_t j = 0; j < 5 && i < strlen(buff);) {
-    char ch = buff[i++];
-    if(ch == '-' || ch == ':') break;
-    if(!isdigit(ch)) continue;
-    else num[j++] = ch;
-  }
-  dt.tm_hour = atoi(num);
-  memset(num, 0x00, sizeof(num));
-  for(uint8_t j = 0; j < 5 && i < strlen(buff);) {
-    char ch = buff[i++];
-    if(ch == '-' || ch == ':') break;
-    if(!isdigit(ch)) continue;
-    else num[j++] = ch;
-  }
-  dt.tm_min = atoi(num);
-  for(uint8_t j = 0; j < 5 && i < strlen(buff);) {
-    char ch = buff[i++];
-    if(ch == '-' || ch == ':' || ch == 'Z') break;
-    if(!isdigit(ch)) continue;
-    else num[j++] = ch;
-  }
-  dt.tm_sec = atoi(num);
-  //Serial.printf("Y:%d M:%d D:%d H:%d M:%d S:%d\n", dt.tm_year, dt.tm_mon, dt.tm_mday, dt.tm_hour, dt.tm_min, dt.tm_sec);
-  return Timestamp::mkUTCTime(&dt);
-}
 time_t Timestamp::getUTC(time_t t) {
   tm tmUTC;
   gmtime_r(&t, &tmUTC);
@@ -103,8 +30,9 @@ time_t Timestamp::getUTC(time_t t) {
 }
 char * Timestamp::getISOTime() { return this->getISOTime(this->getUTC()); }
 char * Timestamp::getISOTime(time_t epoch) {
-  struct tm *dt = localtime((time_t *)&epoch);
-  return this->formatISO(dt, this->tzOffset());
+  struct tm dt;
+  localtime_r(&epoch, &dt);
+  return this->formatISO(&dt, this->tzOffset());
 }
 char * Timestamp::formatISO(struct tm *dt, int tz) {
   int tzHrs = floor(tz/100);

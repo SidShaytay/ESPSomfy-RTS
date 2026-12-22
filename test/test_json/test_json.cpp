@@ -1,3 +1,4 @@
+#include <float.h>
 #include <unity.h>
 #include "JsonFormatter.h"
 
@@ -264,6 +265,21 @@ static void test_rollback_at_the_start_leaves_an_empty_buffer() {
   TEST_ASSERT_EQUAL_STRING("", storage);
 }
 
+static void test_largest_floats_are_written_whole() {
+  char buf[256];
+  BufferedJsonFormatter fmt;
+  fmt.setBuffer(buf, sizeof(buf));
+  fmt.beginObject();
+  fmt.addElem("a", -FLT_MAX);
+  fmt.beginArray("b");
+  fmt.addElem(FLT_MAX);
+  fmt.endArray();
+  fmt.endObject();
+  TEST_ASSERT_EQUAL_STRING("{\"a\":-340282346638528859811704183484516925440.0000,"
+    "\"b\":[340282346638528859811704183484516925440.0000]}", buf);
+  TEST_ASSERT_FALSE(fmt.overflowed());
+}
+
 int main(int argc, char **argv) {
   (void)argc;
   (void)argv;
@@ -290,5 +306,6 @@ int main(int argc, char **argv) {
   RUN_TEST(test_rollback_drops_what_was_written_since_the_mark);
   RUN_TEST(test_rollback_clears_an_overflow);
   RUN_TEST(test_rollback_at_the_start_leaves_an_empty_buffer);
+  RUN_TEST(test_largest_floats_are_written_whole);
   return UNITY_END();
 }

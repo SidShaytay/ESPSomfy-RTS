@@ -6,6 +6,13 @@
 var hst = '192.168.178.20';
 var _rooms = [{ roomId: 0, name: 'Home' }];
 
+// Names, network data and device messages are text. Escape them wherever they
+// go into markup; prefer textContent when the element holds nothing else.
+function escapeHtml(text) {
+    return String(text === undefined || text === null ? '' : text).replace(/[&<>"']/g,
+        (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
 // Build-bound product hint. Upload safety remains enforced by the server.
 function isBundledWeb() {
     const mode = document.querySelector('meta[name="espsomfy-web-mode"]');
@@ -703,7 +710,7 @@ class UIBinder {
             }
             el.selectedIndex = ndx;
         }
-        else if (el instanceof HTMLElement) el.innerHTML = val;
+        else if (el instanceof HTMLElement) el.textContent = val;
     }
     getValue(el, defVal) {
         let val = defVal;
@@ -820,6 +827,7 @@ class UIBinder {
                 sRef += '.' + s;
                 var ndx = s.lastIndexOf('[');
                 if (ndx !== -1) {
+                    var k, a;
                     var v = s.substring(0, ndx);
                     var ndxEnd = s.lastIndexOf(']');
                     var ord = parseInt(s.substring(ndx + 1, ndxEnd), 10);
@@ -971,9 +979,9 @@ class UIBinder {
             }
         }
         console.log(err);
-        let div = this.errorMessage(`${err.htmlError || 500}:${title}`);
+        let div = this.errorMessage(`${err.htmlError || 500}:${escapeHtml(title)}`);
         let sub = div.querySelector('.sub-message');
-        sub.innerHTML = `<div><label>Service:</label>${err.service}</div><div style="font-size:22px;">${msg}</div>`;
+        sub.innerHTML = `<div><label>Service:</label>${escapeHtml(err.service)}</div><div style="font-size:22px;">${escapeHtml(msg)}</div>`;
         return div;
     }
     socketError(el, msg) {
@@ -1299,7 +1307,7 @@ class Security {
         putJSONSync('/login', sec, (err, log) => {
             // Wrong credentials (401) or too many of them (429) say why in
             // the panel, as an old 200 with success false did.
-            if (err && (err.htmlError === 401 || err.htmlError === 429) && err.msg) msg.innerHTML = err.msg;
+            if (err && (err.htmlError === 401 || err.htmlError === 429) && err.msg) msg.textContent = err.msg;
             else if (err) ui.serviceError(err);
             else {
                 console.log(log);
@@ -1322,7 +1330,7 @@ class Security {
                     document.getElementById('divContainer').dispatchEvent(evt2);
                 }
                 else
-                    msg.innerHTML = log.msg;
+                    msg.textContent = log.msg;
             }
         });
         return false;
@@ -1330,7 +1338,7 @@ class Security {
 }
 var security = new Security();
 
-// let appVersion = 'v4.3.1'; // Default placeholder
+let appVersion = '';
 async function getAppVersion() {
     try {
         const response = await fetch('/appversion?v='+Date.now());
@@ -2284,7 +2292,7 @@ class Somfy {
         let room = _rooms.find(x => x.roomId === roomId) || { roomId: 0, name: '' };
         let rs = document.getElementById('divRoomSelector');
         rs.setAttribute('data-roomid', roomId);
-        rs.querySelector('span').innerHTML = room.name;
+        rs.querySelector('span').textContent = room.name;
         document.getElementById('divRoomSelector-list').style.display = 'none';
         let ss = document.getElementById('divShadeControls');
         ss.setAttribute('data-roomid', roomId);
@@ -2316,12 +2324,12 @@ class Somfy {
             let room = rooms[i];
             divCfg += `<div class="somfyRoom room-draggable" draggable="true" data-roomid="${room.roomId}">`;
             divCfg += `<div class="button-outline" onclick="somfy.openEditRoom(${room.roomId});"><i class="icss-edit"></i></div>`;
-            divCfg += `<span class="room-name">${room.name}</span>`;
+            divCfg += `<span class="room-name">${escapeHtml(room.name)}</span>`;
             divCfg += `<div class="button-outline" onclick="somfy.deleteRoom(${room.roomId});"><i class="icss-trash"></i></div>`;
             divCfg += '</div>';
-            divOpts += `<option value="${room.roomId}">${room.name}</option>`;
+            divOpts += `<option value="${room.roomId}">${escapeHtml(room.name)}</option>`;
             _rooms.push(room);
-            divCtl += `<div class='room-row' data-roomid="${room.roomId}" onclick="somfy.selectRoom(${room.roomId});event.stopPropagation();">${room.name}</div>`;
+            divCtl += `<div class='room-row' data-roomid="${room.roomId}" onclick="somfy.selectRoom(${room.roomId});event.stopPropagation();">${escapeHtml(room.name)}</div>`;
         }
         document.getElementById('divRoomSelector').style.display = rooms.length === 0 ? 'none' : '';
         document.getElementById('divRoomSelector-list').innerHTML = divCtl;
@@ -2386,10 +2394,10 @@ class Somfy {
             divCfg += `<div class="somfyShade shade-draggable" draggable="true" data-roomid="${shade.roomId}" data-mypos="${shade.myPos}" data-shadeid="${shade.shadeId}" data-remoteaddress="${shade.remoteAddress}" data-tilt="${shade.tiltType}" data-shadetype="${shade.shadeType} data-flipposition="${shade.flipPosition ? 'true' : 'false'}">`;
             divCfg += `<div class="button-outline" onclick="somfy.openEditShade(${shade.shadeId});"><i class="icss-edit"></i></div>`;
             //divCfg += `<i class="shade-icon" data-position="${shade.position || 0}%"></i>`;
-            //divCfg += `<span class="shade-name">${shade.name}</span>`;
+            //divCfg += `<span class="shade-name">${escapeHtml(shade.name)}</span>`;
             divCfg += '<div class="shade-name">';
-            divCfg += `<div class="cfg-room">${room.name}</div>`;
-            divCfg += `<div class="">${shade.name}</div>`;
+            divCfg += `<div class="cfg-room">${escapeHtml(room.name)}</div>`;
+            divCfg += `<div class="">${escapeHtml(shade.name)}</div>`;
             divCfg += '</div>'
 
             divCfg += `<span class="shade-address">${shade.remoteAddress}</span>`;
@@ -2409,8 +2417,8 @@ class Somfy {
             divCtl += shade.tiltType !== 0 ? `<i class="icss-window-tilt" data-shadeid="${shade.shadeId}" data-tiltposition="${shade.tiltPosition}"></i></div>` : '</div>';
             divCtl += `<div class="indicator indicator-wind"><i class="icss-warning"></i></div><div class="indicator indicator-sun"><i class="icss-sun"></i></div>`;
             divCtl += `<div class="shade-name">`;
-            divCtl += `<span class="shadectl-room">${room.name}</span>`;
-            divCtl += `<span class="shadectl-name">${shade.name}</span>`;
+            divCtl += `<span class="shadectl-room">${escapeHtml(room.name)}</span>`;
+            divCtl += `<span class="shadectl-name">${escapeHtml(shade.name)}</span>`;
             divCtl += `<span class="shadectl-mypos"><label class="my-pos"></label><span class="my-pos">${shade.myPos === -1 ? '---' : shade.myPos + '%'}</span><label class="my-pos-tilt"></label><span class="my-pos-tilt">${shade.myTiltPos === -1 ? '---' : shade.myTiltPos + '%'}</span >`;
             divCtl += '</div>';
             divCtl += `<div class="shadectl-buttons" data-shadeType="${shade.shadeType}">`;
@@ -2423,7 +2431,7 @@ class Somfy {
             divCtl += '</div></div>';
             divCtl += '</div>';
             let opt = document.createElement('option');
-            opt.innerHTML = shade.name;
+            opt.textContent = shade.name;
             opt.setAttribute('data-address', shade.remoteAddress);
             opt.setAttribute('data-type', 'shade');
             opt.setAttribute('data-shadetype', shade.shadeType);
@@ -2701,8 +2709,8 @@ class Somfy {
                 divCfg += `<div class="button-outline" onclick="somfy.openEditGroup(${group.groupId});"><i class="icss-edit"></i></div>`;
                 //divCfg += `<i class="Group-icon" data-position="${Group.position || 0}%"></i>`;
                 divCfg += '<div class="group-name">';
-                divCfg += `<div class="cfg-room">${room.name}</div>`;
-                divCfg += `<div class="">${group.name}</div>`;
+                divCfg += `<div class="cfg-room">${escapeHtml(room.name)}</div>`;
+                divCfg += `<div class="">${escapeHtml(group.name)}</div>`;
                 divCfg += '</div>'
                 divCfg += `<span class="group-address">${group.remoteAddress}</span>`;
                 divCfg += `<div class="button-outline" onclick="somfy.deleteGroup(${group.groupId});"><i class="icss-trash"></i></div>`;
@@ -2710,8 +2718,8 @@ class Somfy {
 
                 divCtl += `<div class="somfyGroupCtl" style="${roomId === 0 || roomId === room.roomId ? '' : 'display:none'}" data-groupId="${group.groupId}" data-roomid="${group.roomId}" data-remoteaddress="${group.remoteAddress}">`;
                 divCtl += `<div class="group-name">`;
-                divCtl += `<span class="groupctl-room">${room.name}</span>`;
-                divCtl += `<span class="groupctl-name">${group.name}</span>`;
+                divCtl += `<span class="groupctl-room">${escapeHtml(room.name)}</span>`;
+                divCtl += `<span class="groupctl-name">${escapeHtml(group.name)}</span>`;
                 divCtl += `<div class="groupctl-shades">`;
                 if (typeof group.linkedShades !== 'undefined') {
                     divCtl += `<label>Members:</label><span>${group.linkedShades.length}`;
@@ -2732,7 +2740,7 @@ class Somfy {
                 divCtl += `<div class="button-outline cmd-button" data-cmd="down" data-groupid="${group.groupId}"><i class="icss-somfy-down" style="margin-top:-4px;"></i></div>`;
                 divCtl += '</div></div>';
                 let opt = document.createElement('option');
-                opt.innerHTML = group.name;
+                opt.textContent = group.name;
                 opt.setAttribute('data-address', group.remoteAddress);
                 opt.setAttribute('data-type', 'group');
                 opt.setAttribute('data-groupid', group.groupId);
@@ -2888,7 +2896,7 @@ class Somfy {
         for (let i = 0; i < group.linkedShades.length; i++) {
             let shade = group.linkedShades[i];
             divCfg += `<div class="linked-shade" data-shadeid="${shade.shadeId}" data-remoteaddress="${shade.remoteAddress}">`;
-            divCfg += `<span class="linkedshade-name">${shade.name}</span>`;
+            divCfg += `<span class="linkedshade-name">${escapeHtml(shade.name)}</span>`;
             divCfg += `<span class="linkedshade-address">${shade.remoteAddress}</span>`;
             divCfg += `<div class="button-outline" onclick="somfy.unlinkGroupShade(${group.groupId}, ${shade.shadeId});"><i class="icss-trash"></i></div>`;
             divCfg += '</div>';
@@ -3510,7 +3518,7 @@ class Somfy {
                         if (err) ui.serviceError(err);
                     });
                 });
-                prompt.querySelector('.sub-message').innerHTML = `<p>If this shade was previously paired with a motor, you should first unpair it from the motor and remove it from any groups.  Otherwise its address will remain in the motor memory.</p><p>Press YES to delete ${shade.name} or NO to cancel this operation.</p>`;
+                prompt.querySelector('.sub-message').innerHTML = `<p>If this shade was previously paired with a motor, you should first unpair it from the motor and remove it from any groups.  Otherwise its address will remain in the motor memory.</p><p>Press YES to delete ${escapeHtml(shade.name)} or NO to cancel this operation.</p>`;
             }
         }
     }
@@ -3533,7 +3541,7 @@ class Somfy {
                         prompt.remove();
                     });
                 });
-                prompt.querySelector('.sub-message').innerHTML = `<p>Press YES to delete the ${group.name} group or NO to cancel this operation.</p>`;
+                prompt.querySelector('.sub-message').innerHTML = `<p>Press YES to delete the ${escapeHtml(group.name)} group or NO to cancel this operation.</p>`;
             }
         }
     }
@@ -3594,7 +3602,7 @@ class Somfy {
             if (typeof done === 'function') done(err);
             if (err) {
                 console.log(err);
-                ui.errorMessage(err.desc);
+                ui.errorMessage(escapeHtml(err.desc));
             }
             else if (div && shade) {
                 console.log(shade);
@@ -3832,7 +3840,7 @@ class Somfy {
         html += '<p style="font-size:14px;">Only shades that have not already been included in this group are available the dropdown.  Each shade can be included in multiple groups.</p>';
         html += '<hr></hr>';
         html += `<div class="field-group" style="text-align:center;background-color:var(--surface, white);border-radius:5px;">`;
-        html += `<select id="selAvailShades" style="font-size:22px;min-width:277px;text-align:center;" data-bind="shadeId" data-datatype="int" onchange="document.getElementById('divWizShadeName').innerHTML = this.options[this.selectedIndex].text;"><options style="color:var(--text, black);"></options></select><label for="selAvailShades">Select a Shade</label></div >`;
+        html += `<select id="selAvailShades" style="font-size:22px;min-width:277px;text-align:center;" data-bind="shadeId" data-datatype="int" onchange="document.getElementById('divWizShadeName').textContent = this.options[this.selectedIndex].text;"><options style="color:var(--text, black);"></options></select><label for="selAvailShades">Select a Shade</label></div >`;
         html += '</div>';
 
         html += '<div class="wizard-step" data-stepid="3">';
@@ -3924,13 +3932,13 @@ class Somfy {
                     // Add in all the available shades.
                     let selAvail = div.querySelector('#selAvailShades');
                     let grpName = div.querySelector('#divGroupName');
-                    if (grpName) grpName.innerHTML = options.name;
+                    if (grpName) grpName.textContent = options.name;
                     for (let i = 0; i < options.availShades.length; i++) {
                         let shade = options.availShades[i];
                         selAvail.options.add(new Option(shade.name, shade.shadeId));
                     }
                     let divWizShadeName = div.querySelector('#divWizShadeName');
-                    if (divWizShadeName) divWizShadeName.innerHTML = options.availShades[0].name;
+                    if (divWizShadeName) divWizShadeName.textContent = options.availShades[0].name;
                 }
                 else {
                     div.remove();
@@ -4017,9 +4025,9 @@ class Somfy {
             if (typeof shade !== 'undefined') {
                 // Add in all the available shades.
                 let grpName = div.querySelector('#divGroupName');
-                if (grpName) grpName.innerHTML = group.name;
+                if (grpName) grpName.textContent = group.name;
                 let divWizShadeName = div.querySelector('#divWizShadeName');
-                if (divWizShadeName) divWizShadeName.innerHTML = shade.name;
+                if (divWizShadeName) divWizShadeName.textContent = shade.name;
             }
             else {
                 div.remove();
@@ -4253,7 +4261,7 @@ class Firmware {
         document.getElementById('btnGitCancel').style.display = v.cancel ? '' : 'none';
     }
     showGitUpdateError(err) {
-        ui.errorMessage((err && (err.desc || err.message)) || 'The update request failed.');
+        ui.errorMessage(escapeHtml((err && (err.desc || err.message)) || 'The update request failed.'));
     }
     gitCheck() { if (this.gitUpdates) this.gitUpdates.check().catch(() => {}); }
     gitInstall() {
@@ -4272,7 +4280,7 @@ class Firmware {
         let b = null;
         try { b = await proto.op('battery', fields || {}); }
         catch (err) {
-            if (fields) ui.errorMessage(err.desc || err.message);
+            if (fields) ui.errorMessage(escapeHtml(err.desc || err.message));
             if (err && err.code === 'unknownOp') return;
         }
         const shown = describeBattery(b);
@@ -4449,7 +4457,7 @@ class Firmware {
     procFwStatus(rel) {
         let div = document.getElementById('divFirmwareUpdate');
         div.style.color = 'var(--text, black)';
-        div.innerHTML = `Firmware ${rel.fwVersion.name} Installed`;
+        div.textContent = `Firmware ${rel.fwVersion.name} Installed`;
         div.style.display = '';
     }
     // Filename filtering is a picker hint, never hardware/digest admission.
@@ -4462,7 +4470,7 @@ class Firmware {
         return filename.indexOf('.ino.') !== -1 && filename.endsWith('.bin');
     }
     updateFirmware() {
-        let chip = chipModel();
+        let chip = escapeHtml(chipModel());
         // Firmware from before the field leaves it out: undefined, not false.
         if (proto.model.header.hasOtaSlot === false) {
             if (isBundledWeb()) {
@@ -4499,7 +4507,7 @@ class Firmware {
         let div = this.createFileUploader('/updateApplication');
         general.reloadApp = true;
         let inst = div.querySelector('div[id=divInstText]');
-        let chip = chipModel();
+        let chip = escapeHtml(chipModel());
         inst.innerHTML = `<div style="font-size:14px;">Select a binary file [SomfyController.littlefs.esp32${chip}.bin] containing the littlefs data for the application then press the Upload File button.</div>`;
         if (this.isMobile()) {
             inst.innerHTML += `<div style="width:100%;color:red;text-align:center;font-weight:bold;"><span style="margin-top:7px;width:100%;background:yellow;padding:3px;display:inline-block;border-radius:5px;background:var(--surface, white);">WARNING<span></div>`;
@@ -4878,7 +4886,7 @@ class Firmware {
                 // The device's reason, when it sent one.
                 let desc = `The upload failed (${xhr.status}).`;
                 try { desc = JSON.parse(xhr.responseText).desc || desc; } catch (e) { }
-                ui.errorMessage(el, desc);
+                ui.errorMessage(el, escapeHtml(desc));
                 return;
             }
             switch (service) {

@@ -43,7 +43,7 @@ jobs:
       # Pinned: 6.2.0.post1 reports itself as 6.2.0-post.1, which the
       # platform's ">=6.2.0" reads as a pre-release and refuses.
       - name: Install PlatformIO and gcovr
-        run: pip install pioarduino==6.2.0 gcovr==8.8
+        run: pip install pioarduino==6.2.1 gcovr==8.8
 
       # The coverage env is the native env with gcov counters: the same
       # tests, measured.
@@ -268,7 +268,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install PlatformIO and esptool
-        run: pip install pioarduino==6.2.0 esptool==5.4.0
+        run: pip install pioarduino==6.2.1 esptool==5.4.0
 
       - name: Build LittleFS image
         run: pio run -e ${{ matrix.env }} -t buildfs

@@ -4,7 +4,7 @@ The shared CC1101/Plus build includes the interactive [local UI](lilygo-local-ui
 
 ## Build for your physical board
 
-Use pinned pioarduino Core 6.2.0:
+Use pinned pioarduino Core 6.2.1:
 
 ```bash
 ~/.cache/espsomfy-lilygo/pio-python/bin/pio run -e lilygo-t-embed-cc1101

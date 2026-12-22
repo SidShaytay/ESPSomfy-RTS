@@ -168,13 +168,12 @@ static void test_calcTZOffset_half_hour_west() {
   setTZ("NST3:30");
   TEST_ASSERT_EQUAL_INT(-330, Timestamp::calcTZOffset(&t));
 }
-static void test_parseUTCTime_in_utc() {
+static void test_getISOTime_uses_the_local_zone() {
+  Timestamp ts;
   setTZ("UTC0");
-  TEST_ASSERT_EQUAL_INT64((int64_t)SAMPLE_UTC, (int64_t)Timestamp::parseUTCTime("2024-03-05T07:08:09Z"));
-}
-static void test_parseUTCTime_ignores_local_zone() {
+  TEST_ASSERT_EQUAL_STRING_LEN("2024-03-05T07:08:09.", ts.getISOTime(SAMPLE_UTC), 20);
   setTZ("IST-5:30");
-  TEST_ASSERT_EQUAL_INT64((int64_t)SAMPLE_UTC, (int64_t)Timestamp::parseUTCTime("2024-03-05T07:08:09Z"));
+  TEST_ASSERT_EQUAL_STRING_LEN("2024-03-05T12:38:09.", ts.getISOTime(SAMPLE_UTC), 20);
 }
 
 /*********************************************************************
@@ -421,8 +420,7 @@ int main(int argc, char **argv) {
   RUN_TEST(test_calcTZOffset_whole_hours);
   RUN_TEST(test_calcTZOffset_half_hour_east);
   RUN_TEST(test_calcTZOffset_half_hour_west);
-  RUN_TEST(test_parseUTCTime_in_utc);
-  RUN_TEST(test_parseUTCTime_ignores_local_zone);
+  RUN_TEST(test_getISOTime_uses_the_local_zone);
   RUN_TEST(test_rssiNeedsEmit_channel_change_always_emits);
   RUN_TEST(test_rssiNeedsEmit_small_change_is_ignored);
   RUN_TEST(test_rssiNeedsEmit_real_change_emits);

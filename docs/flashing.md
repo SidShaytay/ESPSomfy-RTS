@@ -85,7 +85,7 @@ An exception is allowed **only when Sid explicitly authorizes firmware-only A/B 
 
 ## 3. Build and check the exact candidate
 
-Use the pinned pioarduino Core 6.2.0 toolchain installed by `bash tools/setup-lilygo.sh`. From the chosen clean source worktree, this example builds the shared full-feature CC1101/Plus target without accessing a device:
+Use the pinned pioarduino Core 6.2.1 toolchain installed by `bash tools/setup-lilygo.sh`. From the chosen clean source worktree, this example builds the shared full-feature CC1101/Plus target without accessing a device:
 
 ```bash
 set -euo pipefail

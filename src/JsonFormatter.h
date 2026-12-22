@@ -27,7 +27,8 @@ class JsonFormatter {
     bool _overflow = false;
     // Whether running out of room is logged.
     bool _logOverflow = true;
-    char _numbuff[25] = {0};
+    // The longest number is -FLT_MAX with four decimals: 45 characters.
+    char _numbuff[48] = {0};
     virtual void _safecat(const char *val, bool escape = false);
     // Appends val at buff + _len.  vlen is what it takes, including the quotes
     // when escaped; the caller has made sure it fits.

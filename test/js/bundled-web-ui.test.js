@@ -15,7 +15,8 @@ function fixture(mode) {
         chipModel: () => 's3', navigator: { userAgent: '' }, proto: { model: { header: { hasOtaSlot: true } } },
         ui: { infoMessage(message) { infos.push(message); } }, general: {}, console: { log() {} } };
     const helper = source.match(/function isBundledWeb\(\) \{[\s\S]*?\n\}/)?.[0] || '';
-    const Firmware = vm.runInNewContext(helper+'\n'+cls+'\nFirmware', context);
+    const escape = source.match(/function escapeHtml\(text\) \{[\s\S]*?\n\}/)[0];
+    const Firmware = vm.runInNewContext(escape+'\n'+helper+'\n'+cls+'\nFirmware', context);
     const firmware = new Firmware(); context.firmware = firmware;
     firmware.isMobile = () => true;
     firmware.createFileUploader = service => { pickers.push(service); return { querySelector() { return get('instructions'); } }; };
