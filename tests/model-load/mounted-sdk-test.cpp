@@ -18,15 +18,17 @@ int esp_littlefs_info(const char *label,size_t *total,size_t *used){
  ++infoQueries;if(!named(label))return -1;*total=totalBytes;*used=usedBytes;return infoResult;
 }
 int main(){
- noteModelFilesystemMounted(true);
- assert(modelFilesystemMounted()); // Regression: named subtype0x82, no0x83.
- assert(mountedQueries==1&&infoQueries==1);
- noteModelFilesystemMounted(false);assert(!modelFilesystemMounted());assert(mountedQueries==1&&infoQueries==1);
- noteModelFilesystemMounted(true);namedMounted=false;nativeMounted=true;
- assert(!modelFilesystemMounted());assert(infoQueries==1); // Unrelated mount is not ours.
- namedMounted=true;nativeMounted=false;infoResult=-1;assert(!modelFilesystemMounted());
- infoResult=ESP_OK;totalBytes=0;usedBytes=0;assert(!modelFilesystemMounted());
- totalBytes=4096;usedBytes=4097;assert(!modelFilesystemMounted());
- usedBytes=0;assert(modelFilesystemMounted()); // Empty but mounted is readable.
+ const auto readable=[]{noteModelFilesystemMounted(true);return modelFilesystemMounted();};
+ assert(readable()); // Regression: named subtype0x82, no0x83.
+ // Regression #51: reading through the file system ran on every loop pass.
+ for(int pass=0;pass<1000;++pass)assert(modelFilesystemMounted());
+ assert(infoQueries==1);
+ namedMounted=false;assert(!modelFilesystemMounted());namedMounted=true; // Losing the mount shows at once.
+ noteModelFilesystemMounted(false);assert(!modelFilesystemMounted()&&infoQueries==1);
+ namedMounted=false;nativeMounted=true;assert(!readable()&&infoQueries==1); // Unrelated mount is not ours.
+ namedMounted=true;nativeMounted=false;infoResult=-1;assert(!readable());
+ infoResult=ESP_OK;totalBytes=0;usedBytes=0;assert(!readable());
+ totalBytes=4096;usedBytes=4097;assert(!readable());
+ usedBytes=0;assert(readable()); // Empty but mounted is readable.
  puts("Model filesystem SDK boundary: exact named partition, no native-subtype fallback, mount/info/range failures passed");
 }

@@ -35,7 +35,7 @@ struct restore_options_t {
   void fromJSON(JsonObject &obj);
 };
 struct appver_t {
-  char name[15] = "";
+  char name[32] = ""; // Room for a development build: v4.3.1+25311cf.dirty
   uint8_t major = 0;
   uint8_t minor = 0;
   uint8_t build = 0;
