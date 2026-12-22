@@ -102,6 +102,16 @@ class ManifestTests(unittest.TestCase):
             path.write_text(json.dumps(data))
             with self.subTest(name=name),self.assertRaisesRegex(ValueError,'bundled web'):m.artifact_manifest(self.out)
         path.write_text(json.dumps(original))
+    def test_development_build_may_add_only_its_commit(self):
+        path=self.out/'compiler-metadata.json';original=path.read_text()
+        for version,accepted in [('v4.0.1+25311cf',True),('v4.0.1+25311cf.dirty',True),('v4.0.1-rc1',False),
+                                 ('v4.0.10',False),('v4.0.2+25311cf',False),('v4.0.1+nothex1',False)]:
+            path.write_text(original.replace('v4.0.1',version))
+            with self.subTest(version=version):
+                if accepted: m.artifact_manifest(self.out)
+                else:
+                    with self.assertRaisesRegex(ValueError,'bundled web'): m.artifact_manifest(self.out)
+        path.write_text(original)
     def test_stale_separate_web_image_is_refused(self):
         (self.out/'littlefs.bin').write_bytes(b'old web image')
         with self.assertRaisesRegex(ValueError,'unexpected artifact'):m.artifact_manifest(self.out)
