@@ -270,7 +270,8 @@ void loop() {
   loopGitUpdateController();
 #endif
   if(restartLoop()) return;
-  bool updateNetworkReady=net.connected() && somfy.modelLoad.usable() && settings.settingsUsable() &&
+  // Only a new image still waiting to be confirmed needs these checks.
+  bool updateNetworkReady=otaPending && net.connected() && somfy.modelLoad.usable() && settings.settingsUsable() &&
       somfy.transceiver.config.loadStatus.usable() &&
       (!somfy.transceiver.config.enabled || somfy.transceiver.config.radioInit) &&
       settingsDurability().status().restartAllowed() && !somfy.isDirty;
