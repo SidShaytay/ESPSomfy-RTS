@@ -40,6 +40,7 @@ jobs:
           CXX=g++ bash tools/test-radio-update.sh
           CXX=g++ bash tools/test-update-certificate.sh
           CXX=g++ bash tools/test-update-memory.sh
+          CXX=g++ bash tools/test-update-boot-health.sh
       - name: Build and validate shared CC1101 and Plus artifacts
         run: bash tools/build-lilygo.sh
       - name: Offline restart and transfer service tests
